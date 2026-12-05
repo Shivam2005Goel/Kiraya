@@ -94,11 +94,20 @@ type IssueRow = {
 /** Insert type: `Required` keys must be given, everything else is optional. */
 type InsertOf<Row, Required extends keyof Row> = Pick<Row, Required> & Partial<Omit<Row, Required>>;
 
-type Table<Row, Required extends keyof Row> = {
+type Table<Row, Required extends keyof Row, Rel extends unknown[] = []> = {
   Row: Row;
   Insert: InsertOf<Row, Required>;
   Update: Partial<Row>;
-  Relationships: [];
+  Relationships: Rel;
+};
+
+/** Many-to-one link from `table.column` to `referenced.id` (Postgres default FK names). */
+type BelongsTo<Table extends string, Column extends string, Referenced extends string> = {
+  foreignKeyName: `${Table}_${Column}_fkey`;
+  columns: [Column];
+  isOneToOne: false;
+  referencedRelation: Referenced;
+  referencedColumns: ["id"];
 };
 
 export type Database = {
@@ -106,11 +115,27 @@ export type Database = {
     Tables: {
       landlord: Table<LandlordRow, "id" | "name">;
       tenants: Table<TenantRow, "name" | "phone" | "unit" | "monthly_rent_paise" | "due_day">;
-      rent_cycles: Table<RentCycleRow, "tenant_id" | "period" | "due_date" | "amount_due_paise">;
-      interactions: Table<InteractionRow, "tenant_id" | "channel" | "direction">;
-      payments: Table<PaymentRow, "rent_cycle_id" | "tenant_id" | "amount_paise" | "source">;
-      promises: Table<PromiseRow, "tenant_id" | "rent_cycle_id" | "amount_paise" | "promised_date">;
-      issues: Table<IssueRow, "tenant_id" | "kind" | "description">;
+      rent_cycles: Table<
+        RentCycleRow,
+        "tenant_id" | "period" | "due_date" | "amount_due_paise",
+        [BelongsTo<"rent_cycles", "tenant_id", "tenants">]
+      >;
+      interactions: Table<
+        InteractionRow,
+        "tenant_id" | "channel" | "direction",
+        [BelongsTo<"interactions", "tenant_id", "tenants">]
+      >;
+      payments: Table<
+        PaymentRow,
+        "rent_cycle_id" | "tenant_id" | "amount_paise" | "source",
+        [BelongsTo<"payments", "tenant_id", "tenants">]
+      >;
+      promises: Table<
+        PromiseRow,
+        "tenant_id" | "rent_cycle_id" | "amount_paise" | "promised_date",
+        [BelongsTo<"promises", "tenant_id", "tenants">]
+      >;
+      issues: Table<IssueRow, "tenant_id" | "kind" | "description", [BelongsTo<"issues", "tenant_id", "tenants">]>;
     };
     Views: { [_ in never]: never };
     Functions: {
@@ -124,6 +149,7 @@ export type Database = {
       refresh_all_rent_cycles: { Args: Record<string, never>; Returns: undefined };
       create_rent_cycles: { Args: { p_period: string }; Returns: number };
       is_landlord: { Args: Record<string, never>; Returns: boolean };
+      claim_landlord: { Args: { p_name: string; p_phone?: string }; Returns: LandlordRow };
     };
     Enums: {
       rent_status: "paid" | "partly_paid" | "promised" | "pending" | "overdue" | "needs_check";

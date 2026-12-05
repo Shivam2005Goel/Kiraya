@@ -97,7 +97,7 @@ kiraya/
 | `NGROK_AUTHTOKEN` | tunnel | yes | |
 | `NGROK_DOMAIN` | tunnel | yes | Free static domain |
 | `PUBLIC_VOICE_URL` | voice | yes | `https://<ngrok domain>` in dev, Railway URL in prod |
-| `DASHBOARD_URL` | voice | yes | Links in alerts and messages |
+| `DASHBOARD_URL` | both | yes | Links in alerts, messages and password-reset emails (phase 3) |
 | `LANDLORD_PHONE` | voice | yes | For transfers and alerts (phase 14) |
 | `TZ_DEFAULT` | both | no | `Asia/Kolkata` |
 

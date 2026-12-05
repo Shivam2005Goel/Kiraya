@@ -1,0 +1,129 @@
+import { TENANT_LANGUAGE_LABELS, formatDate, formatINR, formatMonth, istToday, monthStart } from "@kiraya/shared";
+import type { Metadata } from "next";
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { z } from "zod";
+import { StatusBadge } from "@/components/status-badge";
+import { buttonVariants } from "@/components/ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { requireLandlord } from "@/lib/auth.ts";
+import { TenantActions } from "./tenant-actions";
+
+export const metadata: Metadata = { title: "Tenant · Kiraya" };
+
+export default async function TenantPage({ params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params;
+  if (!z.uuid().safeParse(id).success) notFound();
+
+  const { supabase } = await requireLandlord();
+  const [{ data: t }, { data: cycles }] = await Promise.all([
+    supabase.from("tenants").select("*").eq("id", id).maybeSingle(),
+    supabase
+      .from("rent_cycles")
+      .select("id, period, due_date, amount_due_paise, amount_paid_paise, status, needs_check_reason")
+      .eq("tenant_id", id)
+      .order("period", { ascending: false })
+      .limit(12),
+  ]);
+  if (!t) notFound();
+
+  const thisMonth = monthStart(istToday());
+  const current = cycles?.find((c) => c.period === thisMonth);
+
+  return (
+    <div className="space-y-5">
+      <div className="space-y-1">
+        <Link href="/" className="text-sm text-muted-foreground">
+          ← All tenants
+        </Link>
+        <h1 className="text-2xl font-semibold">{t.name}</h1>
+        <p className="text-muted-foreground">
+          {t.unit}
+          {t.archived_at ? " · Archived" : ""}
+          {t.opted_out_at ? " · Reminders paused" : ""}
+        </p>
+      </div>
+
+      <Card>
+        <CardHeader>
+          <CardTitle className="flex items-center justify-between gap-2">
+            <span>{formatMonth(thisMonth)}</span>
+            {current ? <StatusBadge status={current.status} /> : null}
+          </CardTitle>
+        </CardHeader>
+        <CardContent className="space-y-1 text-sm">
+          {current ? (
+            <>
+              <p className="text-lg font-medium">
+                {formatINR(current.amount_paid_paise)} <span className="text-muted-foreground">of {formatINR(current.amount_due_paise)} paid</span>
+              </p>
+              <p className="text-muted-foreground">Due {formatDate(current.due_date)}</p>
+              {current.needs_check_reason ? <p>Note: {current.needs_check_reason}</p> : null}
+            </>
+          ) : (
+            <p className="text-muted-foreground">
+              No rent this month{t.move_in_date && t.move_in_date > thisMonth ? ` (moves in ${formatDate(t.move_in_date)})` : ""}.
+            </p>
+          )}
+        </CardContent>
+      </Card>
+
+      <dl className="grid grid-cols-2 gap-x-4 gap-y-3 text-sm">
+        <Detail label="Mobile">
+          <a href={`tel:${t.phone}`} className="underline underline-offset-4">
+            {t.phone}
+          </a>
+        </Detail>
+        <Detail label="Monthly rent">{formatINR(t.monthly_rent_paise)}</Detail>
+        <Detail label="Due day">{t.due_day}</Detail>
+        <Detail label="Language">{TENANT_LANGUAGE_LABELS[t.language]}</Detail>
+        {t.move_in_date ? <Detail label="Moved in">{formatDate(t.move_in_date)}</Detail> : null}
+        {t.notes ? (
+          <div className="col-span-2">
+            <dt className="text-muted-foreground">Notes</dt>
+            <dd className="whitespace-pre-wrap">{t.notes}</dd>
+          </div>
+        ) : null}
+      </dl>
+
+      <Link href={`/tenants/${t.id}/edit`} className={buttonVariants({ size: "lg", className: "h-11 w-full" })}>
+        Edit details
+      </Link>
+
+      <section className="space-y-2">
+        <h2 className="font-medium">Rent history</h2>
+        {cycles?.length ? (
+          <ul className="divide-y rounded-lg border">
+            {cycles.map((c) => (
+              <li key={c.id} className="flex items-center justify-between gap-3 px-3 py-2.5 text-sm">
+                <div>
+                  <p className="font-medium">{formatMonth(c.period)}</p>
+                  <p className="text-muted-foreground">
+                    {formatINR(c.amount_paid_paise)} of {formatINR(c.amount_due_paise)} · due {formatDate(c.due_date)}
+                  </p>
+                </div>
+                <StatusBadge status={c.status} />
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="text-sm text-muted-foreground">No rent cycles yet.</p>
+        )}
+      </section>
+
+      <section className="space-y-2">
+        <h2 className="font-medium">Manage</h2>
+        <TenantActions id={t.id} name={t.name} paused={Boolean(t.opted_out_at)} archived={Boolean(t.archived_at)} />
+      </section>
+    </div>
+  );
+}
+
+function Detail({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <div>
+      <dt className="text-muted-foreground">{label}</dt>
+      <dd>{children}</dd>
+    </div>
+  );
+}
