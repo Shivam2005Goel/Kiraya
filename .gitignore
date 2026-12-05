@@ -1,0 +1,41 @@
+# Dependencies
+node_modules/
+
+# Builds
+.next/
+out/
+dist/
+build/
+*.tsbuildinfo
+next-env.d.ts
+
+# Env and secrets (keep .env.example)
+.env
+.env.*
+!.env.example
+
+# Supabase local
+supabase/.branches/
+supabase/.temp/
+
+# Logs and test output
+*.log
+npm-debug.log*
+coverage/
+
+# Vercel / Railway
+.vercel/
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.vscode/*
+!.vscode/extensions.json
+.idea/
+
+# Claude Code local settings
+.claude/settings.local.json
+
+# Call recordings or tenant data exports (never commit real tenant data)
+recordings/
+*.csv
