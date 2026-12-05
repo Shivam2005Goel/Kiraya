@@ -12,18 +12,21 @@
   "scripts": {
     "dev": "concurrently --names dashboard,voice --prefix-colors blue,green --kill-others-on-fail \"npm run dev -w @kiraya/dashboard\" \"npm run dev -w @kiraya/voice\"",
     "tunnel": "node --env-file-if-exists=.env.local scripts/tunnel.mjs",
-    "db:migrate": "node scripts/db-stub.mjs migrate",
-    "db:seed": "node scripts/db-stub.mjs seed",
+    "db:migrate": "supabase db push --remote",
+    "db:seed": "supabase db query --remote -f supabase/seed.sql",
     "lint": "eslint .",
     "test": "vitest run",
-    "build": "npm run build --workspaces --if-present"
+    "build": "npm run build --workspaces --if-present",
+    "db:types": "supabase gen types typescript --remote --schema public > packages/shared/src/database.types.ts"
   },
   "devDependencies": {
+    "@electric-sql/pglite": "^0.6.1",
     "@eslint/js": "^10.0.1",
     "@ngrok/ngrok": "^1.8.1",
     "@types/node": "^22.20.7",
     "concurrently": "^10.1.0",
     "eslint": "^10.16.0",
+    "supabase": "^3.5.0",
     "tsx": "^4.23.15",
     "typescript": "^6.0.3",
     "typescript-eslint": "^8.74.0",

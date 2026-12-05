@@ -1,8 +1,8 @@
 import Anthropic from "@anthropic-ai/sdk";
-import { createClient } from "@supabase/supabase-js";
 import Razorpay from "razorpay";
 import twilio from "twilio";
 import type { VoiceEnv } from "@kiraya/shared";
+import { createServiceClient } from "./db.ts";
 
 export type ServiceCheck = () => Promise<void>;
 export type ServiceStatus = "ok" | `error: ${string}`;
@@ -34,10 +34,7 @@ export async function runServiceChecks(
 export function buildServiceChecks(env: VoiceEnv): Record<string, ServiceCheck> {
   return {
     async supabase() {
-      const supabase = createClient(env.NEXT_PUBLIC_SUPABASE_URL, env.SUPABASE_SERVICE_ROLE_KEY, {
-        auth: { persistSession: false, autoRefreshToken: false },
-      });
-      const { error } = await supabase.auth.admin.listUsers({ page: 1, perPage: 1 });
+      const { error } = await createServiceClient(env).auth.admin.listUsers({ page: 1, perPage: 1 });
       if (error) throw error.status ? Object.assign(new Error(error.name), { status: error.status }) : new Error("unreachable");
     },
 

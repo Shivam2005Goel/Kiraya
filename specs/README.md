@@ -13,7 +13,7 @@ Status values: **Not written** · **Draft** (written, not yet agreed) · **Appro
 | # | Phase | Spec | Status |
 | --- | --- | --- | --- |
 | 1 | Setup | [01-setup.md](01-setup.md) | Approved |
-| 2 | Database | `02-database.md` | Not written |
+| 2 | Database | [02-database.md](02-database.md) | Approved |
 | 3 | Tenant management | `03-tenant-management.md` | Not written |
 | 4 | Dashboard home | `04-dashboard-home.md` | Not written |
 | 5 | Voice call (English) | `05-voice-call.md` | Not written |
@@ -73,7 +73,7 @@ Anything that still needs a decision.
 The full rules are in [`CLAUDE.md`](../CLAUDE.md#key-principles). In short:
 
 - **The database is the truth.** The AI reads and writes only through tools and never invents amounts or dates.
-- **Only a verified Razorpay webhook marks rent as paid.**
+- **Only a verified Razorpay webhook or the landlord records a payment.** The AI never does.
 - **Honest and polite calls.** The agent says it is the landlord's AI assistant, calls only between 9 AM and 8 PM IST, never threatens, and stops if asked.
 - **Twilio only** for calls and WhatsApp.
 - **Mobile-first.** Every screen works on a 360px-wide screen.
@@ -86,7 +86,7 @@ The full rules are in [`CLAUDE.md`](../CLAUDE.md#key-principles). In short:
 | --- | --- |
 | **Tenant** | A person renting a unit. Never logs in; only receives WhatsApp messages and calls. |
 | **Rent cycle** | One month's rent for one tenant: amount due, due date, amount paid so far and status. |
-| **Payment** | Money received for a rent cycle. Counts only when confirmed by a verified Razorpay webhook. |
+| **Payment** | Money received for a rent cycle. Counts only when confirmed by a verified Razorpay webhook or recorded by the landlord (cash or direct UPI). |
 | **Promise** | A tenant's commitment to pay a stated amount by a stated date, recorded by the agent through a tool. |
 | **Interaction** | Any contact with a tenant: WhatsApp message, call, or reply. Calls include summary, transcript and recording. |
 | **Issue** | Something a tenant raises (repair, dispute, complaint) that the landlord should see. |
@@ -96,8 +96,8 @@ The full rules are in [`CLAUDE.md`](../CLAUDE.md#key-principles). In short:
 
 | Status | Meaning |
 | --- | --- |
-| **Paid** | Full amount confirmed by webhook. |
-| **Partly paid** | Some, but not all, of the amount confirmed by webhook. |
+| **Paid** | Full amount received (webhook or landlord). |
+| **Partly paid** | Some, but not all, of the amount received, and the due date hasn't passed. |
 | **Promised** | An open promise exists and its date has not passed. |
 | **Pending** | Not yet due, or due today, with nothing paid. |
 | **Overdue** | Past the due date (or a broken promise) and not fully paid. |
