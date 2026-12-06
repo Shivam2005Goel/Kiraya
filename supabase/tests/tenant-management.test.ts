@@ -136,6 +136,31 @@ describe("as the landlord", () => {
     await expect(insertDuplicate()).resolves.toBeDefined();
   });
 
+  it("manual payments move an overdue cycle to paid, and deleting one moves it back", async () => {
+    const id = await addTenant();
+    const c = await currentCycle(id);
+    await setToday(db, "2026-03-20");
+    await db.query("select refresh_all_rent_cycles()");
+    expect((await currentCycle(id)).status).toBe("overdue");
+
+    const record = (paise: number) =>
+      asLandlord(() =>
+        one<{ id: string }>(
+          db,
+          `insert into payments (rent_cycle_id, tenant_id, amount_paise, source, note, recorded_by, paid_at)
+           values ($1, $2, $3, 'manual', 'Cash', $4, '2026-03-20T12:00:00+05:30') returning id`,
+          [c.id, id, paise, USER],
+        ),
+      );
+    await record(400_000);
+    expect((await currentCycle(id)).status).toBe("overdue");
+    const second = await record(600_000);
+    expect((await currentCycle(id)).status).toBe("paid");
+
+    await asLandlord(() => db.query("delete from payments where id = $1", [second.id]));
+    expect((await currentCycle(id)).status).toBe("overdue");
+  });
+
   it("deleting a tenant removes all their data", async () => {
     const id = await addTenant();
     await asLandlord(() => db.query("delete from tenants where id = $1", [id]));

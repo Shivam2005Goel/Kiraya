@@ -35,7 +35,8 @@ export async function proxy(request: NextRequest) {
   if (!signedIn && !isPublic) {
     const url = request.nextUrl.clone();
     url.pathname = "/login";
-    url.search = path === "/" ? "" : `?next=${encodeURIComponent(path + request.nextUrl.search)}`;
+    const target = path + request.nextUrl.search;
+    url.search = target === "/" ? "" : `?next=${encodeURIComponent(target)}`;
     const redirect = NextResponse.redirect(url);
     for (const cookie of response.cookies.getAll()) redirect.cookies.set(cookie);
     return redirect;

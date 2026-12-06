@@ -1,6 +1,13 @@
 "use server";
 
-import { istToday, parseTenantForm, type TenantFieldErrors } from "@kiraya/shared";
+import {
+  istToday,
+  paidAtFromDate,
+  parseManualPayment,
+  parseTenantForm,
+  type ManualPaymentErrors,
+  type TenantFieldErrors,
+} from "@kiraya/shared";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
@@ -15,7 +22,7 @@ export type TenantFormState = {
 export type ActionResult = { ok: true } | { ok: false; error: string };
 
 const FIELDS = ["name", "phone", "unit", "rent", "due_day", "language", "move_in_date", "notes"] as const;
-const tenantId = z.uuid();
+const uuid = z.uuid();
 
 const DUPLICATE_PHONE = "Another active tenant already has this number";
 
@@ -47,7 +54,7 @@ export async function createTenant(_prev: TenantFormState, formData: FormData): 
 
 export async function updateTenant(id: string, _prev: TenantFormState, formData: FormData): Promise<TenantFormState> {
   const { supabase } = await requireLandlord();
-  if (!tenantId.safeParse(id).success) return { error: "Tenant not found" };
+  if (!uuid.safeParse(id).success) return { error: "Tenant not found" };
 
   const values = formValues(formData);
   const parsed = parseTenantForm(values);
@@ -66,7 +73,7 @@ export async function updateTenant(id: string, _prev: TenantFormState, formData:
 
 export async function setContactPaused(id: string, paused: boolean): Promise<ActionResult> {
   const { supabase } = await requireLandlord();
-  if (!tenantId.safeParse(id).success) return { ok: false, error: "Tenant not found" };
+  if (!uuid.safeParse(id).success) return { ok: false, error: "Tenant not found" };
 
   const { error } = await supabase
     .from("tenants")
@@ -81,7 +88,7 @@ export async function setContactPaused(id: string, paused: boolean): Promise<Act
 
 export async function setArchived(id: string, archived: boolean): Promise<ActionResult> {
   const { supabase } = await requireLandlord();
-  if (!tenantId.safeParse(id).success) return { ok: false, error: "Tenant not found" };
+  if (!uuid.safeParse(id).success) return { ok: false, error: "Tenant not found" };
 
   const { error } = await supabase
     .from("tenants")
@@ -100,9 +107,82 @@ export async function setArchived(id: string, archived: boolean): Promise<Action
   return { ok: true };
 }
 
+export type PaymentFormState = {
+  ok?: boolean;
+  errors?: ManualPaymentErrors;
+  error?: string;
+  values?: Record<string, string>;
+};
+
+/** Landlord records a cash/UPI payment (never the AI). specs/04-dashboard-home.md */
+export async function recordPayment(tenant: string, _prev: PaymentFormState, formData: FormData): Promise<PaymentFormState> {
+  const { supabase, user } = await requireLandlord();
+  if (!uuid.safeParse(tenant).success) return { error: "Tenant not found" };
+
+  const values = Object.fromEntries(
+    (["cycle_id", "amount", "paid_on", "note"] as const).map((f) => [f, String(formData.get(f) ?? "")]),
+  );
+
+  // Balance comes from the database, never from the form, and the cycle must belong to this tenant.
+  const cycle = uuid.safeParse(values.cycle_id).success
+    ? (
+        await supabase
+          .from("rent_cycles")
+          .select("id, amount_due_paise, amount_paid_paise")
+          .eq("id", values.cycle_id!)
+          .eq("tenant_id", tenant)
+          .maybeSingle()
+      ).data
+    : null;
+  if (!cycle) return { errors: { cycle_id: "Choose a month" }, values };
+
+  const balance = cycle.amount_due_paise - cycle.amount_paid_paise;
+  if (balance <= 0) return { errors: { cycle_id: "This month is already paid in full" }, values };
+
+  const parsed = parseManualPayment(values, { balancePaise: balance, today: istToday() });
+  if (!parsed.ok) return { errors: parsed.errors, values };
+
+  const { error } = await supabase.from("payments").insert({
+    rent_cycle_id: cycle.id,
+    tenant_id: tenant,
+    amount_paise: parsed.data.amount_paise,
+    source: "manual",
+    note: parsed.data.note,
+    recorded_by: user.id,
+    paid_at: paidAtFromDate(parsed.data.paid_on),
+  });
+  if (error) return { error: "Couldn't record the payment. Try again.", values };
+
+  revalidatePath("/");
+  revalidatePath(`/tenants/${tenant}`);
+  return { ok: true };
+}
+
+/** Deletes a payment the landlord recorded by hand. Razorpay payments can't be deleted (RLS). */
+export async function deletePayment(tenant: string, paymentId: string): Promise<ActionResult> {
+  const { supabase } = await requireLandlord();
+  if (!uuid.safeParse(tenant).success || !uuid.safeParse(paymentId).success) {
+    return { ok: false, error: "Payment not found" };
+  }
+
+  const { data, error } = await supabase
+    .from("payments")
+    .delete()
+    .eq("id", paymentId)
+    .eq("tenant_id", tenant)
+    .eq("source", "manual")
+    .select("id");
+  if (error) return { ok: false, error: "Couldn't delete the payment. Try again." };
+  if (!data?.length) return { ok: false, error: "Only payments you recorded by hand can be deleted" };
+
+  revalidatePath("/");
+  revalidatePath(`/tenants/${tenant}`);
+  return { ok: true };
+}
+
 export async function deleteTenant(id: string, confirmName: string): Promise<ActionResult> {
   const { supabase } = await requireLandlord();
-  if (!tenantId.safeParse(id).success) return { ok: false, error: "Tenant not found" };
+  if (!uuid.safeParse(id).success) return { ok: false, error: "Tenant not found" };
 
   const { data: tenant } = await supabase.from("tenants").select("name").eq("id", id).maybeSingle();
   if (!tenant) return { ok: false, error: "Tenant not found" };

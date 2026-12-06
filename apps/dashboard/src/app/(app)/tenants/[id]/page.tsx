@@ -7,6 +7,8 @@ import { StatusBadge } from "@/components/status-badge";
 import { buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { requireLandlord } from "@/lib/auth.ts";
+import { PaymentDrawer } from "./payment-drawer";
+import { PaymentsList } from "./payments-list";
 import { TenantActions } from "./tenant-actions";
 
 export const metadata: Metadata = { title: "Tenant · Kiraya" };
@@ -16,19 +18,33 @@ export default async function TenantPage({ params }: { params: Promise<{ id: str
   if (!z.uuid().safeParse(id).success) notFound();
 
   const { supabase } = await requireLandlord();
-  const [{ data: t }, { data: cycles }] = await Promise.all([
+  const [{ data: t }, { data: allCycles }, { data: paymentRows }] = await Promise.all([
     supabase.from("tenants").select("*").eq("id", id).maybeSingle(),
     supabase
       .from("rent_cycles")
       .select("id, period, due_date, amount_due_paise, amount_paid_paise, status, needs_check_reason")
       .eq("tenant_id", id)
-      .order("period", { ascending: false })
-      .limit(12),
+      .order("period", { ascending: false }),
+    supabase
+      .from("payments")
+      .select("id, rent_cycle_id, amount_paise, source, note, paid_at")
+      .eq("tenant_id", id)
+      .order("paid_at", { ascending: false })
+      .limit(20),
   ]);
   if (!t) notFound();
 
-  const thisMonth = monthStart(istToday());
-  const current = cycles?.find((c) => c.period === thisMonth);
+  const today = istToday();
+  const thisMonth = monthStart(today);
+  const cycles = allCycles ?? [];
+  const current = cycles.find((c) => c.period === thisMonth);
+  const history = cycles.slice(0, 12);
+  const openCycles = cycles
+    .filter((c) => c.amount_paid_paise < c.amount_due_paise)
+    .map((c) => ({ id: c.id, period: c.period, balance: c.amount_due_paise - c.amount_paid_paise }))
+    .reverse(); // oldest first: arrears are cleared first
+  const periodById = new Map(cycles.map((c) => [c.id, c.period]));
+  const payments = (paymentRows ?? []).map((p) => ({ ...p, period: periodById.get(p.rent_cycle_id) ?? null }));
 
   return (
     <div className="space-y-5">
@@ -86,15 +102,23 @@ export default async function TenantPage({ params }: { params: Promise<{ id: str
         ) : null}
       </dl>
 
-      <Link href={`/tenants/${t.id}/edit`} className={buttonVariants({ size: "lg", className: "h-11 w-full" })}>
-        Edit details
-      </Link>
+      <div className="grid gap-2">
+        {openCycles.length ? <PaymentDrawer tenantId={t.id} cycles={openCycles} today={today} /> : null}
+        <Link href={`/tenants/${t.id}/edit`} className={buttonVariants({ variant: "outline", size: "lg", className: "h-11 w-full" })}>
+          Edit details
+        </Link>
+      </div>
+
+      <section className="space-y-2">
+        <h2 className="font-medium">Payments</h2>
+        <PaymentsList tenantId={t.id} payments={payments} />
+      </section>
 
       <section className="space-y-2">
         <h2 className="font-medium">Rent history</h2>
-        {cycles?.length ? (
+        {history.length ? (
           <ul className="divide-y rounded-lg border">
-            {cycles.map((c) => (
+            {history.map((c) => (
               <li key={c.id} className="flex items-center justify-between gap-3 px-3 py-2.5 text-sm">
                 <div>
                   <p className="font-medium">{formatMonth(c.period)}</p>
