@@ -12,6 +12,7 @@
   "scripts": {
     "dev": "concurrently --names dashboard,voice --prefix-colors blue,green --kill-others-on-fail \"npm run dev -w @kiraya/dashboard\" \"npm run dev -w @kiraya/voice\"",
     "tunnel": "node --env-file-if-exists=.env.local scripts/tunnel.mjs",
+    "call": "npm run call -w @kiraya/voice --",
     "db:migrate": "supabase db push --remote",
     "db:seed": "supabase db query --remote -f supabase/seed.sql",
     "lint": "eslint .",

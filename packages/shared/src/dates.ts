@@ -7,6 +7,14 @@ export function istToday(now: Date = new Date()): string {
   return istDate.format(now);
 }
 
+const istTime = new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Kolkata", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+
+/** Minutes since midnight in IST (0–1439), e.g. 9:30 AM → 570. */
+export function istMinutes(now: Date = new Date()): number {
+  const [h, m] = istTime.format(now).split(":").map(Number);
+  return h! * 60 + m!;
+}
+
 /** First day of the month containing `date` ("YYYY-MM-DD" → "YYYY-MM-01"). */
 export function monthStart(date: string): string {
   return `${date.slice(0, 7)}-01`;

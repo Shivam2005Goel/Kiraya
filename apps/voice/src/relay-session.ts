@@ -1,0 +1,172 @@
+import type { History, ReplyFn } from "./agent.ts";
+import { FALLBACK_LINE_EN, MAX_CALL_MS } from "./relay-config.ts";
+
+// One Conversation Relay WebSocket = one call. specs/05-voice-call.md
+
+/** Messages Twilio sends us (only the fields we use). */
+export type RelayInbound =
+  | { type: "setup"; callSid: string; customParameters?: Record<string, string> }
+  | { type: "prompt"; voicePrompt: string; last?: boolean }
+  | { type: "interrupt"; utteranceUntilInterrupt: string; durationUntilInterruptMs?: number }
+  | { type: "dtmf"; digit: string }
+  | { type: "error"; description: string };
+
+/** Messages we send Twilio. */
+export type RelayOutbound = { type: "text"; token: string; last: boolean } | { type: "end"; handoffData?: string };
+
+export interface CallStore {
+  /** Marks a queued call as in progress if it matches this Twilio call. False if it doesn't. */
+  claim(interactionId: string, callSid: string): Promise<boolean>;
+  /** Records that the conversation ended. */
+  finish(interactionId: string): Promise<void>;
+}
+
+export interface RelaySessionDeps {
+  reply: ReplyFn;
+  store: CallStore;
+  send: (msg: RelayOutbound) => void;
+  close: () => void;
+  log: (msg: string) => void;
+  maxCallMs?: number;
+}
+
+interface InFlight {
+  controller: AbortController;
+  /** What the tenant actually heard, set by an interrupt. */
+  heard?: string;
+  done: Promise<void>;
+}
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export class RelaySession {
+  readonly history: History = [];
+  private interactionId: string | undefined;
+  private current: InFlight | undefined;
+  private timer: ReturnType<typeof setTimeout> | undefined;
+  private queue: Promise<void> = Promise.resolve();
+  private closed = false;
+
+  constructor(private readonly deps: RelaySessionDeps) {}
+
+  /** Feed a raw WebSocket message. Messages are handled one at a time, in order. */
+  receive(raw: string): Promise<void> {
+    this.queue = this.queue.then(() => this.handle(raw)).catch((err: unknown) => {
+      this.deps.log(`relay handler error: ${err instanceof Error ? err.name : "unknown"}`);
+    });
+    return this.queue;
+  }
+
+  /** Call when the socket closes. */
+  async closeSession(): Promise<void> {
+    if (this.closed) return;
+    this.closed = true;
+    clearTimeout(this.timer);
+    const inFlight = this.current;
+    inFlight?.controller.abort();
+    await inFlight?.done;
+    if (this.interactionId) await this.deps.store.finish(this.interactionId);
+  }
+
+  /** Resolves when the reply in progress (if any) has finished. For tests. */
+  async idle(): Promise<void> {
+    await this.queue;
+    await this.current?.done;
+  }
+
+  private async handle(raw: string) {
+    if (this.closed) return;
+    let msg: RelayInbound;
+    try {
+      msg = JSON.parse(raw) as RelayInbound;
+    } catch {
+      return this.deps.log("relay: ignored non-JSON message");
+    }
+
+    if (msg.type === "setup") return this.setup(msg);
+    if (!this.interactionId) return; // nothing before a valid setup
+
+    switch (msg.type) {
+      case "prompt":
+        return this.prompt(msg.voicePrompt);
+      case "interrupt":
+        return this.interrupt(msg.utteranceUntilInterrupt);
+      case "error":
+        return this.deps.log(`relay error from Twilio: ${String(msg.description).slice(0, 200)}`);
+      default:
+        return; // dtmf and anything new: ignored in phase 5
+    }
+  }
+
+  private async setup(msg: Extract<RelayInbound, { type: "setup" }>) {
+    if (this.interactionId) return;
+    const interactionId = msg.customParameters?.interactionId;
+    const claimed = typeof interactionId === "string" && UUID.test(interactionId) && typeof msg.callSid === "string" && (await this.deps.store.claim(interactionId, msg.callSid));
+    if (!claimed) {
+      this.deps.log(`relay: rejected setup for call ${String(msg.callSid)}`);
+      this.closed = true;
+      this.deps.close();
+      return;
+    }
+    this.interactionId = interactionId;
+    this.deps.log(`relay: call ${msg.callSid} connected (interaction ${interactionId})`);
+    this.timer = setTimeout(() => {
+      this.deps.log(`relay: interaction ${interactionId} hit the ${Math.round((this.deps.maxCallMs ?? MAX_CALL_MS) / 1000)}s cap`);
+      this.deps.send({ type: "end", handoffData: JSON.stringify({ reason: "max_duration" }) });
+    }, this.deps.maxCallMs ?? MAX_CALL_MS);
+  }
+
+  private async prompt(text: string) {
+    await this.stopReply();
+    const said = text.trim();
+    if (!said) return;
+    this.history.push({ role: "user", content: said });
+    this.startReply();
+  }
+
+  private async interrupt(heard: string) {
+    if (this.current) {
+      this.current.heard = heard;
+      await this.stopReply();
+      return;
+    }
+    // The reply had finished generating but was still being spoken: keep only what was heard.
+    const last = this.history.at(-1);
+    if (last?.role === "assistant") {
+      if (heard.trim()) last.content = heard.trim();
+      else this.history.pop();
+    }
+  }
+
+  private async stopReply() {
+    const inFlight = this.current;
+    if (!inFlight) return;
+    inFlight.controller.abort();
+    await inFlight.done;
+  }
+
+  private startReply() {
+    const controller = new AbortController();
+    const inFlight: InFlight = { controller, done: Promise.resolve() };
+    inFlight.done = (async () => {
+      const result = await this.deps.reply([...this.history], controller.signal, (token) => {
+        this.deps.send({ type: "text", token, last: false });
+      });
+
+      let said = result.text;
+      if (result.outcome === "aborted") {
+        said = inFlight.heard ?? result.text;
+      } else if (result.outcome === "failed") {
+        const line = (result.text ? " " : "") + FALLBACK_LINE_EN;
+        this.deps.send({ type: "text", token: line, last: true });
+        said = result.text + line;
+      } else {
+        this.deps.send({ type: "text", token: "", last: true });
+      }
+
+      if (said.trim()) this.history.push({ role: "assistant", content: said.trim() });
+      if (this.current === inFlight) this.current = undefined;
+    })();
+    this.current = inFlight;
+  }
+}
