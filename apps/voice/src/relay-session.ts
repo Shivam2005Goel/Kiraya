@@ -28,6 +28,8 @@ export interface RelaySessionDeps {
   close: () => void;
   log: (msg: string) => void;
   maxCallMs?: number;
+  /** Set for unsigned connections: setup must also pass this check (a live call we placed). */
+  verifyUnsigned?: (interactionId: string, callSid: string) => Promise<boolean>;
 }
 
 interface InFlight {
@@ -101,7 +103,9 @@ export class RelaySession {
   private async setup(msg: Extract<RelayInbound, { type: "setup" }>) {
     if (this.interactionId) return;
     const interactionId = msg.customParameters?.interactionId;
-    const claimed = typeof interactionId === "string" && UUID.test(interactionId) && typeof msg.callSid === "string" && (await this.deps.store.claim(interactionId, msg.callSid));
+    const valid = typeof interactionId === "string" && UUID.test(interactionId) && typeof msg.callSid === "string";
+    const verified = valid && (!this.deps.verifyUnsigned || (await this.deps.verifyUnsigned(interactionId, msg.callSid)));
+    const claimed = verified && (await this.deps.store.claim(interactionId!, msg.callSid));
     if (!claimed) {
       this.deps.log(`relay: rejected setup for call ${String(msg.callSid)}`);
       this.closed = true;

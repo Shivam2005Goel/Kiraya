@@ -23,7 +23,7 @@ The landlord can:
 - **Next.js** (App Router) + **TypeScript**, **Tailwind CSS** + **shadcn/ui**: landlord dashboard
 - **Node.js + TypeScript** (Fastify): voice server for TwiML, the Conversation Relay WebSocket, webhooks and the scheduler
 - **Twilio**: Voice, Conversation Relay, WhatsApp
-- **Anthropic Claude**: the AI agent, with tool use and streaming
+- **Google Gemini** (`gemini-3.5-flash-lite` by default): the AI agent, with tool use and streaming
 - **Supabase**: database, landlord login, realtime updates
 - **Razorpay Payment Links**: tenant payments, auto-confirmed by webhook
 - Hosted on **Vercel** (dashboard) and **Railway** (voice server)

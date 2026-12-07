@@ -1,10 +1,11 @@
-import Anthropic from "@anthropic-ai/sdk";
 import { EnvError, parseEnv, voiceEnvSchema } from "@kiraya/shared";
 import { createReplyFn } from "./agent.ts";
 import { createCallStore } from "./call-store.ts";
+import { createUnsignedCallVerifier } from "./call-verify.ts";
 import { createServiceClient } from "./db.ts";
 import { buildServiceChecks } from "./health.ts";
 import { buildServer } from "./server.ts";
+import { createTwilioClient } from "./twilio.ts";
 
 let env;
 try {
@@ -17,7 +18,7 @@ try {
   throw err;
 }
 
-const anthropic = new Anthropic({ apiKey: env.ANTHROPIC_API_KEY });
+const db = createServiceClient(env);
 
 const app = await buildServer({
   logger: { level: env.NODE_ENV === "production" ? "info" : "debug" },
@@ -25,8 +26,9 @@ const app = await buildServer({
   calls: {
     authToken: env.TWILIO_AUTH_TOKEN,
     publicVoiceUrl: env.PUBLIC_VOICE_URL,
-    reply: createReplyFn(anthropic, env.ANTHROPIC_MODEL, (msg) => app.log.warn(msg)),
-    store: createCallStore(createServiceClient(env)),
+    reply: createReplyFn({ apiKey: env.GEMINI_API_KEY, model: env.GEMINI_MODEL, log: (msg) => app.log.warn(msg) }),
+    store: createCallStore(db),
+    verifyUnsignedCall: createUnsignedCallVerifier({ db, twilio: createTwilioClient(env), accountSid: env.TWILIO_ACCOUNT_SID }),
   },
 });
 

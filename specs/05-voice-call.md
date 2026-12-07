@@ -5,13 +5,13 @@
 
 ## Goal
 
-Kiraya can phone a tenant and hold a natural English conversation: it hears the tenant through Twilio Conversation Relay, replies with streamed Claude text spoken by a Twilio voice, and stops talking the moment the tenant talks over it.
+Kiraya can phone a tenant and hold a natural English conversation: it hears the tenant through Twilio Conversation Relay, replies with streamed Gemini text spoken by a Twilio voice, and stops talking the moment the tenant talks over it.
 
 ## Scope
 
 - Starting an outbound call to a tenant, with safety checks.
 - The Conversation Relay WebSocket: setup, prompts, interruptions, end.
-- Streamed Claude replies, sent to Twilio token by token.
+- Streamed Gemini replies, sent to Twilio token by token.
 - Call status kept on the `interactions` row.
 
 ## Out of scope
@@ -31,11 +31,11 @@ Kiraya can phone a tenant and hold a natural English conversation: it hears the 
 | --- | --- |
 | **Calls start from a developer command,** `npm run call -- <tenant-id>` | Enough to test on a real phone. A dashboard button needs dashboard-to-voice-server auth; it comes later. |
 | **Every call passes safety checks first** (`checkCallAllowed`): tenant exists, not archived, not paused, 9:00 AM–8:00 PM IST, no other call to them `queued` or `in_progress` | Calling hours and opt-out are core principles; the scheduler (phase 12) reuses the same check. No override flag. |
-| **Inline TwiML** on `calls.create`, with `<Parameter name="interactionId">` | No TwiML webhook to host or sign; the WebSocket learns which call it is from `setup`. |
+| **TwiML is fetched from `POST /twilio/twiml?interactionId=…`** (signed), and passes `<Parameter name="interactionId">` to the relay | Twilio trial accounts reject inline `twiml`, `method` and `statusCallbackMethod` on `calls.create` (found in live testing), so only `url`, `statusCallback` and `statusCallbackEvent` are sent. The WebSocket learns which call it is from `setup`. |
 | **Deepgram `nova-3-general`, `en-IN`; ElevenLabs voice `mCQMfsqGDT6IDkEKR20a`** (Twilio's default Indian-English voice) | Twilio-provided listening and speaking. Phase 8 moves to `multi` and Hindi voices. Settings live in `apps/voice/src/relay-config.ts`. |
 | **The welcome greeting says it is the landlord's AI assistant** | Disclosure from the first second, before the model says anything. |
-| **Model `ANTHROPIC_MODEL` (default `claude-sonnet-5-5`), thinking off (`between_tools`), effort `low`, max 300 tokens, streamed** | Lowest time to first word; replies are 1–2 short sentences. |
-| **Server-side refusal fallback** (`fallbacks: "default"`); if the reply still fails or errors, one fixed polite line is spoken | The call never goes silent or says something made up. |
+| **Google Gemini `GEMINI_MODEL` (default `gemini-3.5-flash-lite`), thinking `minimal`, max 300 tokens, streamed over the REST API with `fetch` (no SDK)** | Replaced Claude at the landlord's request. Flash Lite measured 0.4–1.1 s to first word (3.5 Flash: 1.0–2.4 s). Plain `fetch` avoids a dependency and cancels natively on interrupt. |
+| **If Gemini blocks the reply (`promptFeedback.blockReason` or a safety finish reason), returns nothing, or errors, one fixed polite line is spoken** | The call never goes silent or says something made up. |
 | **Interrupt = abort the stream and keep only what was heard** (`utteranceUntilInterrupt`) | The model's memory matches what the tenant actually heard. A new prompt during a reply also aborts it. |
 | **5-minute cap,** then the server ends the call | A call can't run away (cost, tenant's time). |
 | **Every Twilio request is signature-checked** (`X-Twilio-Signature`, auth token, public URL), including the WebSocket handshake | Only Twilio can drive calls or change call records. |
@@ -48,8 +48,9 @@ Kiraya can phone a tenant and hold a natural English conversation: it hears the 
 
 1. Load the tenant and any active call. Run `checkCallAllowed`; on failure print the reason and exit without dialing.
 2. Insert `interactions` (`channel = call`, `direction = outbound`, `status = queued`, `language = en`, `rent_cycle_id` = the tenant's current-month cycle if any).
-3. `calls.create({ to, from: TWILIO_PHONE_NUMBER, twiml, statusCallback: <PUBLIC_VOICE_URL>/twilio/call-status, statusCallbackEvent: [initiated, ringing, answered, completed] })`.
-4. Save `twilio_sid`. If Twilio rejects the call, mark the row `failed`.
+3. `calls.create({ to, from: TWILIO_PHONE_NUMBER, url: <PUBLIC_VOICE_URL>/twilio/twiml?interactionId=…, statusCallback: <PUBLIC_VOICE_URL>/twilio/call-status, statusCallbackEvent: [initiated, ringing, answered, completed] })`.
+4. Save `twilio_sid`. If Twilio rejects the call, mark the row `failed` and print Twilio's error code.
+5. When the tenant answers, Twilio posts to `/twilio/twiml`; after the signature check (over the full URL, query string included) it returns the Conversation Relay TwiML, or `<Hangup/>` if the interaction ID is malformed.
 
 ### Conversation (`/relay` WebSocket)
 
@@ -98,4 +99,7 @@ None.
 ## Changelog
 
 - 2026-12-06: Written and approved.
-- 2026-12-06: Built. Tests cover calling hours and tenant checks, TwiML, status mapping, the relay session (streaming, interrupts, abort on a new prompt, fallback line, time cap, bad setup), and signature checks on the webhook and the WebSocket. Waiting on Twilio, Anthropic, Supabase and ngrok keys for the real-phone acceptance call.
+- 2026-12-06: Built. Tests cover calling hours and tenant checks, TwiML, status mapping, the relay session (streaming, interrupts, abort on a new prompt, fallback line, time cap, bad setup), and signature checks on the webhook and the WebSocket. Waiting on keys for the real-phone acceptance call.
+- 2026-12-06: Switched the agent from Claude to Google Gemini (`gemini-3.5-flash-lite`, minimal thinking) over plain `fetch`; removed `@anthropic-ai/sdk`. Env: `GEMINI_API_KEY`, `GEMINI_MODEL` replace `ANTHROPIC_*`. Live check through the real relay session: AI disclosure, no invented amounts, polite goodbye, 0.5–1.1 s to first word. ngrok static domain verified end to end.
+- 2026-12-06: Live testing. Trial accounts reject inline TwiML, so calls now use a signed `/twilio/twiml` URL. End-to-end run through ngrok with real Supabase and Gemini, with a script signing requests as Twilio: 14/14 checks (signed and unsigned TwiML and WebSocket, setup → in_progress, AI disclosure, no invented amounts, interrupt, goodbye, hang-up → completed, status callbacks, mismatched call SID refused); 0.7–1.0 s to first word through the tunnel. Call command refusals checked live (unknown tenant, paused tenant, Twilio rejection). Still needed: a Twilio trial number and a verified recipient for the real phone call.
+- 2026-12-07: Trial accounts fetch the TwiML (and may open the relay WebSocket) without an `X-Twilio-Signature`. Unsigned requests are now accepted only for a queued call Kiraya placed, with a matching call SID, that Twilio's API confirms is live on our account (`src/call-verify.ts`); signed requests are still checked as before. Real calls reached the TwiML step, but Twilio never opened the relay WebSocket: Conversation Relay isn't available on this free trial account. **Real-phone acceptance is on hold** until Conversation Relay is enabled (account upgrade or the AI features addendum); everything up to that point is verified.

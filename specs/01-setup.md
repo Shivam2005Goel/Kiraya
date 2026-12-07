@@ -39,7 +39,7 @@ Create the two apps (landlord dashboard and voice server) in one repo, with env 
 | **Env validated with zod in `packages/shared`** | The app fails fast with a clear message naming the missing var. Values are never printed. |
 | **Strict TypeScript**, shared `tsconfig.base.json` | Catch errors early; one config to maintain. |
 | **ngrok free static domain** | The URL stays the same between restarts, so Twilio webhooks don't need updating each time. |
-| **Default model `claude-sonnet-5-5`** via `ANTHROPIC_MODEL` | Good quality and speed for calls. Revisited for latency in phase 5. |
+| **Default model `gemini-3.5-flash-lite`** via `GEMINI_MODEL` | Switched from Claude in phase 5 (landlord's choice); fastest to first word. |
 | **`packages/shared` ships TypeScript source** (no build step) | The dashboard compiles it via `transpilePackages`; the voice server runs it through `tsx`. Imports use `.ts` extensions. |
 | **Voice server runs with `tsx`** in dev and production; its `build` is a type check | No bundler needed. Phase 15 can add a compiled build if startup time matters. |
 
@@ -89,10 +89,10 @@ kiraya/
 | `TWILIO_AUTH_TOKEN` | voice | yes | Also used to verify Twilio signatures |
 | `TWILIO_PHONE_NUMBER` | voice | yes | E.164, e.g. `+1…` or `+91…` |
 | `TWILIO_WHATSAPP_FROM` | voice | yes | Sandbox number first, e.g. `whatsapp:+14155238886` |
-| `ANTHROPIC_API_KEY` | voice | yes | |
-| `ANTHROPIC_MODEL` | voice | yes | Default `claude-sonnet-5-5` |
-| `RAZORPAY_KEY_ID` | voice | yes | Test mode key |
-| `RAZORPAY_KEY_SECRET` | voice | yes | |
+| `GEMINI_API_KEY` | voice | yes | Google AI Studio key |
+| `GEMINI_MODEL` | voice | yes | Default `gemini-3.5-flash-lite` |
+| `RAZORPAY_KEY_ID` | voice | from phase 11 | Test mode key |
+| `RAZORPAY_KEY_SECRET` | voice | from phase 11 | |
 | `RAZORPAY_WEBHOOK_SECRET` | voice | yes | Used from phase 11 |
 | `NGROK_AUTHTOKEN` | tunnel | yes | |
 | `NGROK_DOMAIN` | tunnel | yes | Free static domain |
@@ -114,7 +114,7 @@ Vars only needed by later phases (`RAZORPAY_WEBHOOK_SECRET`, `LANDLORD_PHONE`) a
 | --- | --- |
 | Supabase | Admin auth API: list users with page size 1 (works before any tables exist) |
 | Twilio | Fetch the account by `TWILIO_ACCOUNT_SID` |
-| Anthropic | List models with limit 1 (uses no tokens) |
+| Gemini | Read the configured model's metadata (uses no tokens) |
 | Razorpay | List payments with count 1 (test mode) |
 | ngrok | Request `PUBLIC_VOICE_URL/health` from outside and expect `{ "ok": true }` |
 
@@ -124,7 +124,7 @@ Example response:
 {
   "supabase": "ok",
   "twilio": "ok",
-  "anthropic": "ok",
+  "gemini": "ok",
   "razorpay": "ok",
   "tunnel": "error: timeout"
 }
@@ -148,7 +148,7 @@ None are installed until approved.
 | `@supabase/supabase-js` | dashboard, voice | Database and auth client |
 | `fastify`, `@fastify/websocket`, `@fastify/formbody` | voice | HTTP server, Conversation Relay WS, Twilio form posts |
 | `twilio` | voice | Calls, WhatsApp, signature checks |
-| `@anthropic-ai/sdk` | voice | AI agent |
+| (none: Gemini is called with `fetch`) | voice | AI agent |
 | `razorpay` | voice | Payment links |
 | `zod` | shared | Env validation (later also tool input validation) |
 | `typescript`, `tsx` | dev, root | Types; run the voice server in dev |
@@ -168,7 +168,7 @@ Also added during setup:
 
 - Supabase: a free project.
 - Twilio: a trial account with a voice-capable number and the WhatsApp Sandbox joined. Trial accounts can only call verified numbers.
-- Anthropic: an API key.
+- Google Gemini: an AI Studio API key.
 - Razorpay: test mode keys.
 - ngrok: a free account with a claimed static domain.
 
@@ -178,7 +178,7 @@ Also added during setup:
 - [ ] `npm run dev` starts the dashboard on http://localhost:3000 and the voice server on http://localhost:8080.
 - [ ] Starting with a required env var missing fails with a message naming that var, and no secret values are printed.
 - [ ] `npm run tunnel` exposes the voice server; `https://<ngrok domain>/health` returns `{ "ok": true }`.
-- [ ] `GET /health/services` reports `ok` for Supabase, Twilio, Anthropic, Razorpay and the tunnel.
+- [ ] `GET /health/services` reports `ok` for Supabase, Twilio, Gemini, Razorpay and the tunnel.
 - [ ] `GET /api/health` on the dashboard reports Supabase `ok`.
 - [ ] The placeholder home page looks right at 360px wide.
 - [ ] `npm run lint`, `npm run test` (at least one smoke test per app and one for env validation) and `npm run build` all pass.
@@ -191,7 +191,7 @@ Also added during setup:
 3. `npm run dev`, then open http://localhost:3000 and http://localhost:3000/api/health.
 4. In a second terminal, `npm run tunnel`, then open `https://<ngrok domain>/health` from a phone on mobile data.
 5. `curl http://localhost:8080/health/services` and confirm all five are `ok`.
-6. Blank out `ANTHROPIC_API_KEY` and restart; confirm the error names the var.
+6. Blank out `GEMINI_API_KEY` and restart; confirm the error names the var.
 7. `npm run lint && npm run test && npm run build`.
 8. `git status` shows `.env.local` is not tracked.
 
@@ -201,10 +201,12 @@ None. Resolved on 2026-12-06:
 
 1. **ngrok:** use the `@ngrok/ngrok` npm package, so `npm install` covers the tunnel.
 2. **Twilio number webhooks:** use the free ngrok static domain (`NGROK_DOMAIN`). The number's voice URL is set once; the exact paths are fixed in phase 5.
-3. **Anthropic model:** `claude-sonnet-5-5` by default. Phase 5 measures latency and may switch to `claude-haiku-5-5` to stay under 1 second.
+3. **AI model:** now Google Gemini `gemini-3.5-flash-lite` (phase 5).
 
 ## Changelog
 
 - 2026-12-06: First draft.
 - 2026-12-06: Open questions resolved; status set to Approved.
 - 2026-12-06: Built. Recorded the shared-package and `tsx` decisions, the Razorpay check (payments, not payment links), and the extra dependencies. Waiting on real keys to verify the service checks.
+- 2026-12-06: Phase 5 replaced Anthropic with Google Gemini (`GEMINI_API_KEY`, `GEMINI_MODEL`); the service check now reads the Gemini model.
+- 2026-12-06: Live testing fixes: the dashboard's `loadEnvConfig` call needed `forceReload` (Next had already cached env for the app folder, so the root `.env.local` was ignored); Razorpay keys are optional until phase 11 (the service check reports `not configured`).

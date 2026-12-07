@@ -8,7 +8,7 @@ const validVoiceEnv = {
   TWILIO_AUTH_TOKEN: "twilio-secret-value",
   TWILIO_PHONE_NUMBER: "+14155550123",
   TWILIO_WHATSAPP_FROM: "whatsapp:+14155238886",
-  ANTHROPIC_API_KEY: "anthropic-secret-value",
+  GEMINI_API_KEY: "gemini-secret-value",
   RAZORPAY_KEY_ID: "rzp_test_123",
   RAZORPAY_KEY_SECRET: "razorpay-secret-value",
   PUBLIC_VOICE_URL: "https://example.ngrok-free.app",
@@ -19,18 +19,23 @@ describe("parseEnv", () => {
   it("accepts a valid voice env and applies defaults", () => {
     const env = parseEnv(voiceEnvSchema, validVoiceEnv);
     expect(env.PORT).toBe(8080);
-    expect(env.ANTHROPIC_MODEL).toBe("claude-sonnet-5-5");
+    expect(env.GEMINI_MODEL).toBe("gemini-3.5-flash-lite");
     expect(env.TZ_DEFAULT).toBe("Asia/Kolkata");
   });
 
+  it("doesn't need Razorpay keys before phase 11", () => {
+    const env = parseEnv(voiceEnvSchema, { ...validVoiceEnv, RAZORPAY_KEY_ID: "", RAZORPAY_KEY_SECRET: "" });
+    expect(env.RAZORPAY_KEY_ID).toBeUndefined();
+  });
+
   it("treats empty strings as missing and names the var", () => {
-    expect(() => parseEnv(voiceEnvSchema, { ...validVoiceEnv, ANTHROPIC_API_KEY: "  " })).toThrowError(
-      /ANTHROPIC_API_KEY: missing/,
+    expect(() => parseEnv(voiceEnvSchema, { ...validVoiceEnv, GEMINI_API_KEY: "  " })).toThrowError(
+      /GEMINI_API_KEY: missing/,
     );
   });
 
   it("never includes secret values in the error", () => {
-    const badEnv = { ...validVoiceEnv, TWILIO_ACCOUNT_SID: "not-a-sid-super-secret", ANTHROPIC_API_KEY: "" };
+    const badEnv = { ...validVoiceEnv, TWILIO_ACCOUNT_SID: "not-a-sid-super-secret", GEMINI_API_KEY: "" };
     try {
       parseEnv(voiceEnvSchema, badEnv);
       expect.unreachable();

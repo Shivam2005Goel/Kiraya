@@ -16,11 +16,11 @@ export const voiceEnvSchema = z.object({
   TWILIO_PHONE_NUMBER: e164,
   TWILIO_WHATSAPP_FROM: z.string().regex(/^whatsapp:\+[1-9]\d{6,14}$/, "must look like whatsapp:+14155238886"),
 
-  ANTHROPIC_API_KEY: z.string().min(1),
-  ANTHROPIC_MODEL: z.string().min(1).default("claude-sonnet-5-5"),
+  GEMINI_API_KEY: z.string().min(1),
+  GEMINI_MODEL: z.string().min(1).default("gemini-3.5-flash-lite"),
 
-  RAZORPAY_KEY_ID: z.string().min(1),
-  RAZORPAY_KEY_SECRET: z.string().min(1),
+  RAZORPAY_KEY_ID: z.string().min(1).optional(), // required from phase 11
+  RAZORPAY_KEY_SECRET: z.string().min(1).optional(), // required from phase 11
   RAZORPAY_WEBHOOK_SECRET: z.string().min(1).optional(), // required from phase 11
 
   PUBLIC_VOICE_URL: z.url(),

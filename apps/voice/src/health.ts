@@ -1,4 +1,3 @@
-import Anthropic from "@anthropic-ai/sdk";
 import Razorpay from "razorpay";
 import twilio from "twilio";
 import type { VoiceEnv } from "@kiraya/shared";
@@ -43,12 +42,16 @@ export function buildServiceChecks(env: VoiceEnv): Record<string, ServiceCheck> 
       await client.api.v2010.accounts(env.TWILIO_ACCOUNT_SID).fetch();
     },
 
-    async anthropic() {
-      const client = new Anthropic({ apiKey: env.ANTHROPIC_API_KEY });
-      await client.models.list({ limit: 1 }); // uses no tokens
+    async gemini() {
+      // Reading the configured model's metadata checks the key and the model name; uses no tokens.
+      const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(env.GEMINI_MODEL)}`, {
+        headers: { "x-goog-api-key": env.GEMINI_API_KEY },
+      });
+      if (!res.ok) throw Object.assign(new Error("gemini"), { status: res.status });
     },
 
     async razorpay() {
+      if (!env.RAZORPAY_KEY_ID || !env.RAZORPAY_KEY_SECRET) throw new Error("not configured"); // needed from phase 11
       const client = new Razorpay({ key_id: env.RAZORPAY_KEY_ID, key_secret: env.RAZORPAY_KEY_SECRET });
       await client.payments.all({ count: 1 });
     },

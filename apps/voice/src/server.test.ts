@@ -112,3 +112,108 @@ describe("call routes", () => {
     await app.close();
   });
 });
+
+describe("TwiML route", () => {
+  const authToken = "test-auth-token";
+  const base = "https://voice.example.com";
+  const id = "11111111-1111-1111-1111-111111111111";
+  const params = { CallSid: "CA1", AccountSid: "AC1", CallStatus: "in-progress" };
+
+  async function post(path: string, signedUrl: string | null) {
+    const app = await buildServer({
+      calls: {
+        authToken,
+        publicVoiceUrl: base,
+        reply: async () => ({ outcome: "ok", text: "" }),
+        store: { claim: async () => false, finish: async () => {}, applyTwilioStatus: async () => {} },
+      },
+    });
+    const headers: Record<string, string> = { "content-type": "application/x-www-form-urlencoded" };
+    if (signedUrl) headers["x-twilio-signature"] = twilio.getExpectedTwilioSignature(authToken, signedUrl, params);
+    const res = await app.inject({ method: "POST", url: path, payload: new URLSearchParams(params).toString(), headers });
+    await app.close();
+    return res;
+  }
+
+  it("returns relay TwiML for a signed request, signed over the URL with its query string", async () => {
+    const path = `/twilio/twiml?interactionId=${id}`;
+    const res = await post(path, `${base}${path}`);
+    expect(res.statusCode).toBe(200);
+    expect(res.headers["content-type"]).toContain("text/xml");
+    expect(res.body).toContain('<ConversationRelay url="wss://voice.example.com/relay"');
+    expect(res.body).toContain(`<Parameter name="interactionId" value="${id}"/>`);
+  });
+
+  it("rejects unsigned requests and signatures for another URL", async () => {
+    const path = `/twilio/twiml?interactionId=${id}`;
+    expect((await post(path, null)).statusCode).toBe(403);
+    expect((await post(path, `${base}/twilio/twiml?interactionId=22222222-2222-2222-2222-222222222222`)).statusCode).toBe(403);
+  });
+
+  it("hangs up when the interaction ID is missing or malformed", async () => {
+    for (const path of ["/twilio/twiml", "/twilio/twiml?interactionId=nope"]) {
+      const res = await post(path, `${base}${path}`);
+      expect(res.statusCode).toBe(200);
+      expect(res.body).toContain("<Hangup/>");
+    }
+  });
+});
+
+describe("unsigned Twilio requests (trial accounts)", () => {
+  const base = "https://voice.example.com";
+  const id = "11111111-1111-1111-1111-111111111111";
+  const callSid = "CA" + "a".repeat(32);
+
+  async function build(verdict: boolean) {
+    const verifyCalls: [string, string, string | undefined][] = [];
+    const app = await buildServer({
+      calls: {
+        authToken: "test-auth-token",
+        publicVoiceUrl: base,
+        reply: async () => ({ outcome: "ok", text: "" }),
+        store: { claim: async () => true, finish: async () => {}, applyTwilioStatus: async () => {} },
+        verifyUnsignedCall: async (i, s, a) => {
+          verifyCalls.push([i, s, a]);
+          return verdict;
+        },
+      },
+    });
+    await app.ready();
+    return { app, verifyCalls };
+  }
+  const form = new URLSearchParams({ CallSid: callSid, AccountSid: "AC1", CallStatus: "in-progress" }).toString();
+  const unsignedTwiml = (app: Awaited<ReturnType<typeof build>>["app"]) =>
+    app.inject({ method: "POST", url: `/twilio/twiml?interactionId=${id}`, payload: form, headers: { "content-type": "application/x-www-form-urlencoded" } });
+
+  it("serves TwiML to an unsigned request only after the call is verified", async () => {
+    const ok = await build(true);
+    const res = await unsignedTwiml(ok.app);
+    expect(res.statusCode).toBe(200);
+    expect(res.body).toContain("<ConversationRelay");
+    expect(ok.verifyCalls).toEqual([[id, callSid, "AC1"]]);
+    await ok.app.close();
+
+    const no = await build(false);
+    expect((await unsignedTwiml(no.app)).statusCode).toBe(403);
+    await no.app.close();
+  });
+
+  it("still rejects a request with a bad signature, without consulting the verifier", async () => {
+    const { app, verifyCalls } = await build(true);
+    const res = await app.inject({ method: "POST", url: `/twilio/twiml?interactionId=${id}`, payload: form, headers: { "content-type": "application/x-www-form-urlencoded", "x-twilio-signature": "bogus" } });
+    expect(res.statusCode).toBe(403);
+    expect(verifyCalls).toEqual([]);
+    await expect(app.injectWS("/relay", { headers: { "x-twilio-signature": "bogus" } })).rejects.toThrow();
+    await app.close();
+  });
+
+  it("an unsigned relay connection is closed when the call can't be verified", async () => {
+    const { app, verifyCalls } = await build(false);
+    const ws = await app.injectWS("/relay");
+    const closed = new Promise<number>((resolve) => ws.on("close", (code: number) => resolve(code)));
+    ws.send(JSON.stringify({ type: "setup", callSid, customParameters: { interactionId: id } }));
+    expect(await closed).toBe(1008);
+    expect(verifyCalls).toEqual([[id, callSid, undefined]]);
+    await app.close();
+  });
+});

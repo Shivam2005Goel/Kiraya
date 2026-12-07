@@ -10,7 +10,6 @@
     "call": "tsx --env-file-if-exists=../../.env.local src/call-cli.ts"
   },
   "dependencies": {
-    "@anthropic-ai/sdk": "^1.17.0",
     "@fastify/formbody": "^9.0.2",
     "@fastify/websocket": "^11.3.8",
     "@supabase/supabase-js": "^2.120.0",

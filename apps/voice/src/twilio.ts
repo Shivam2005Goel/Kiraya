@@ -15,6 +15,16 @@ export function publicUrl(base: string, path: string, scheme?: "wss"): string {
   return url.toString();
 }
 
+/** URL Twilio fetches the call's TwiML from when the tenant answers. */
+export function twimlUrl(base: string, interactionId: string): string {
+  const url = new URL(publicUrl(base, "/twilio/twiml"));
+  url.searchParams.set("interactionId", interactionId);
+  return url.toString();
+}
+
+/** TwiML that ends the call politely; used when the TwiML request doesn't match a call. */
+export const HANGUP_TWIML = `<?xml version="1.0" encoding="UTF-8"?><Response><Hangup/></Response>`;
+
 /** True if `signature` is Twilio's X-Twilio-Signature for this URL and form params. */
 export function isValidTwilioRequest(authToken: string, signature: string | undefined, url: string, params: Record<string, unknown> = {}): boolean {
   if (!signature) return false;

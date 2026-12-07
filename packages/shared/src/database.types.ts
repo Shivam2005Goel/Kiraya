@@ -1,173 +1,635 @@
-// Types for the Supabase schema (supabase/migrations). Hand-written in the shape that
-// `supabase gen types` produces; once the project is linked, `npm run db:types` replaces this file.
-// Money is integer paise; dates are "YYYY-MM-DD" strings; timestamps are ISO strings.
-
-export type Json = string | number | boolean | null | { [key: string]: Json | undefined } | Json[];
-
-type Timestamps = { created_at: string; updated_at: string };
-
-type LandlordRow = { id: string; name: string; phone: string | null } & Timestamps;
-
-type TenantRow = {
-  id: string;
-  name: string;
-  phone: string;
-  unit: string;
-  monthly_rent_paise: number;
-  due_day: number;
-  language: Database["public"]["Enums"]["tenant_language"];
-  move_in_date: string | null;
-  notes: string | null;
-  opted_out_at: string | null;
-  archived_at: string | null;
-  is_demo: boolean;
-} & Timestamps;
-
-type RentCycleRow = {
-  id: string;
-  tenant_id: string;
-  period: string;
-  due_date: string;
-  amount_due_paise: number;
-  /** Maintained by the database; writes are ignored. */
-  amount_paid_paise: number;
-  /** Maintained by the database; writes are ignored. */
-  status: Database["public"]["Enums"]["rent_status"];
-  needs_check_reason: string | null;
-} & Timestamps;
-
-type InteractionRow = {
-  id: string;
-  tenant_id: string;
-  rent_cycle_id: string | null;
-  channel: Database["public"]["Enums"]["interaction_channel"];
-  direction: Database["public"]["Enums"]["interaction_direction"];
-  status: Database["public"]["Enums"]["interaction_status"];
-  twilio_sid: string | null;
-  started_at: string | null;
-  ended_at: string | null;
-  language: Database["public"]["Enums"]["tenant_language"] | null;
-  body: string | null;
-  summary: string | null;
-  transcript: Json | null;
-  recording_sid: string | null;
-} & Timestamps;
-
-type PaymentRow = {
-  id: string;
-  rent_cycle_id: string;
-  tenant_id: string;
-  amount_paise: number;
-  source: Database["public"]["Enums"]["payment_source"];
-  razorpay_payment_id: string | null;
-  razorpay_payment_link_id: string | null;
-  note: string | null;
-  recorded_by: string | null;
-  paid_at: string;
-  created_at: string;
-};
-
-type PromiseRow = {
-  id: string;
-  tenant_id: string;
-  rent_cycle_id: string;
-  amount_paise: number;
-  promised_date: string;
-  status: Database["public"]["Enums"]["promise_status"];
-  /** Set by the database when the promise is created. */
-  paid_before_paise: number;
-  interaction_id: string | null;
-  resolved_at: string | null;
-} & Timestamps;
-
-type IssueRow = {
-  id: string;
-  tenant_id: string;
-  rent_cycle_id: string | null;
-  interaction_id: string | null;
-  kind: Database["public"]["Enums"]["issue_kind"];
-  status: Database["public"]["Enums"]["issue_status"];
-  description: string;
-  resolved_at: string | null;
-} & Timestamps;
-
-/** Insert type: `Required` keys must be given, everything else is optional. */
-type InsertOf<Row, Required extends keyof Row> = Pick<Row, Required> & Partial<Omit<Row, Required>>;
-
-type Table<Row, Required extends keyof Row, Rel extends unknown[] = []> = {
-  Row: Row;
-  Insert: InsertOf<Row, Required>;
-  Update: Partial<Row>;
-  Relationships: Rel;
-};
-
-/** Many-to-one link from `table.column` to `referenced.id` (Postgres default FK names). */
-type BelongsTo<Table extends string, Column extends string, Referenced extends string> = {
-  foreignKeyName: `${Table}_${Column}_fkey`;
-  columns: [Column];
-  isOneToOne: false;
-  referencedRelation: Referenced;
-  referencedColumns: ["id"];
-};
+export type Json =
+  | string
+  | number
+  | boolean
+  | null
+  | { [key: string]: Json | undefined }
+  | Json[]
 
 export type Database = {
+  // Allows to automatically instantiate createClient with right options
+  // instead of createClient<Database, { PostgrestVersion: 'XX' }>(URL, KEY)
+  __InternalSupabase: {
+    PostgrestVersion: "17.1"
+  }
   public: {
     Tables: {
-      landlord: Table<LandlordRow, "id" | "name">;
-      tenants: Table<TenantRow, "name" | "phone" | "unit" | "monthly_rent_paise" | "due_day">;
-      rent_cycles: Table<
-        RentCycleRow,
-        "tenant_id" | "period" | "due_date" | "amount_due_paise",
-        [BelongsTo<"rent_cycles", "tenant_id", "tenants">]
-      >;
-      interactions: Table<
-        InteractionRow,
-        "tenant_id" | "channel" | "direction",
-        [BelongsTo<"interactions", "tenant_id", "tenants">]
-      >;
-      payments: Table<
-        PaymentRow,
-        "rent_cycle_id" | "tenant_id" | "amount_paise" | "source",
-        [BelongsTo<"payments", "tenant_id", "tenants">]
-      >;
-      promises: Table<
-        PromiseRow,
-        "tenant_id" | "rent_cycle_id" | "amount_paise" | "promised_date",
-        [BelongsTo<"promises", "tenant_id", "tenants">]
-      >;
-      issues: Table<IssueRow, "tenant_id" | "kind" | "description", [BelongsTo<"issues", "tenant_id", "tenants">]>;
-    };
-    Views: { [_ in never]: never };
+      interactions: {
+        Row: {
+          body: string | null
+          channel: Database["public"]["Enums"]["interaction_channel"]
+          created_at: string
+          direction: Database["public"]["Enums"]["interaction_direction"]
+          ended_at: string | null
+          id: string
+          language: Database["public"]["Enums"]["tenant_language"] | null
+          recording_sid: string | null
+          rent_cycle_id: string | null
+          started_at: string | null
+          status: Database["public"]["Enums"]["interaction_status"]
+          summary: string | null
+          tenant_id: string
+          transcript: Json | null
+          twilio_sid: string | null
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          body?: string | null
+          channel: Database["public"]["Enums"]["interaction_channel"]
+          created_at?: string
+          direction: Database["public"]["Enums"]["interaction_direction"]
+          ended_at?: string | null
+          id?: string
+          language?: Database["public"]["Enums"]["tenant_language"] | null
+          recording_sid?: string | null
+          rent_cycle_id?: string | null
+          started_at?: string | null
+          status?: Database["public"]["Enums"]["interaction_status"]
+          summary?: string | null
+          tenant_id: string
+          transcript?: Json | null
+          twilio_sid?: string | null
+          updated_at?: string
+        }
+        Update: {
+          body?: string | null
+          channel?: Database["public"]["Enums"]["interaction_channel"]
+          created_at?: string
+          direction?: Database["public"]["Enums"]["interaction_direction"]
+          ended_at?: string | null
+          id?: string
+          language?: Database["public"]["Enums"]["tenant_language"] | null
+          recording_sid?: string | null
+          rent_cycle_id?: string | null
+          started_at?: string | null
+          status?: Database["public"]["Enums"]["interaction_status"]
+          summary?: string | null
+          tenant_id?: string
+          transcript?: Json | null
+          twilio_sid?: string | null
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "interactions_rent_cycle_id_tenant_id_fkey"
+            columns: ["rent_cycle_id", "tenant_id"]
+            isOneToOne: false
+            referencedRelation: "rent_cycles"
+            referencedColumns: ["id", "tenant_id"]
+          },
+          {
+            foreignKeyName: "interactions_tenant_id_fkey"
+            columns: ["tenant_id"]
+            isOneToOne: false
+            referencedRelation: "tenants"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      issues: {
+        Row: {
+          created_at: string
+          description: string
+          id: string
+          interaction_id: string | null
+          kind: Database["public"]["Enums"]["issue_kind"]
+          rent_cycle_id: string | null
+          resolved_at: string | null
+          status: Database["public"]["Enums"]["issue_status"]
+          tenant_id: string
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          description: string
+          id?: string
+          interaction_id?: string | null
+          kind: Database["public"]["Enums"]["issue_kind"]
+          rent_cycle_id?: string | null
+          resolved_at?: string | null
+          status?: Database["public"]["Enums"]["issue_status"]
+          tenant_id: string
+          updated_at?: string
+        }
+        Update: {
+          created_at?: string
+          description?: string
+          id?: string
+          interaction_id?: string | null
+          kind?: Database["public"]["Enums"]["issue_kind"]
+          rent_cycle_id?: string | null
+          resolved_at?: string | null
+          status?: Database["public"]["Enums"]["issue_status"]
+          tenant_id?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "issues_interaction_id_fkey"
+            columns: ["interaction_id"]
+            isOneToOne: false
+            referencedRelation: "interactions"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "issues_rent_cycle_id_tenant_id_fkey"
+            columns: ["rent_cycle_id", "tenant_id"]
+            isOneToOne: false
+            referencedRelation: "rent_cycles"
+            referencedColumns: ["id", "tenant_id"]
+          },
+          {
+            foreignKeyName: "issues_tenant_id_fkey"
+            columns: ["tenant_id"]
+            isOneToOne: false
+            referencedRelation: "tenants"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      landlord: {
+        Row: {
+          created_at: string
+          id: string
+          name: string
+          phone: string | null
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          id: string
+          name: string
+          phone?: string | null
+          updated_at?: string
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          name?: string
+          phone?: string | null
+          updated_at?: string
+        }
+        Relationships: []
+      }
+      payments: {
+        Row: {
+          amount_paise: number
+          created_at: string
+          id: string
+          note: string | null
+          paid_at: string
+          razorpay_payment_id: string | null
+          razorpay_payment_link_id: string | null
+          recorded_by: string | null
+          rent_cycle_id: string
+          source: Database["public"]["Enums"]["payment_source"]
+          tenant_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          amount_paise: number
+          created_at?: string
+          id?: string
+          note?: string | null
+          paid_at?: string
+          razorpay_payment_id?: string | null
+          razorpay_payment_link_id?: string | null
+          recorded_by?: string | null
+          rent_cycle_id: string
+          source: Database["public"]["Enums"]["payment_source"]
+          tenant_id: string
+        }
+        Update: {
+          amount_paise?: number
+          created_at?: string
+          id?: string
+          note?: string | null
+          paid_at?: string
+          razorpay_payment_id?: string | null
+          razorpay_payment_link_id?: string | null
+          recorded_by?: string | null
+          rent_cycle_id?: string
+          source?: Database["public"]["Enums"]["payment_source"]
+          tenant_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "payments_rent_cycle_id_tenant_id_fkey"
+            columns: ["rent_cycle_id", "tenant_id"]
+            isOneToOne: false
+            referencedRelation: "rent_cycles"
+            referencedColumns: ["id", "tenant_id"]
+          },
+          {
+            foreignKeyName: "payments_tenant_id_fkey"
+            columns: ["tenant_id"]
+            isOneToOne: false
+            referencedRelation: "tenants"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      promises: {
+        Row: {
+          amount_paise: number
+          created_at: string
+          id: string
+          interaction_id: string | null
+          paid_before_paise: number
+          promised_date: string
+          rent_cycle_id: string
+          resolved_at: string | null
+          status: Database["public"]["Enums"]["promise_status"]
+          tenant_id: string
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          amount_paise: number
+          created_at?: string
+          id?: string
+          interaction_id?: string | null
+          paid_before_paise?: number
+          promised_date: string
+          rent_cycle_id: string
+          resolved_at?: string | null
+          status?: Database["public"]["Enums"]["promise_status"]
+          tenant_id: string
+          updated_at?: string
+        }
+        Update: {
+          amount_paise?: number
+          created_at?: string
+          id?: string
+          interaction_id?: string | null
+          paid_before_paise?: number
+          promised_date?: string
+          rent_cycle_id?: string
+          resolved_at?: string | null
+          status?: Database["public"]["Enums"]["promise_status"]
+          tenant_id?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "promises_interaction_id_fkey"
+            columns: ["interaction_id"]
+            isOneToOne: false
+            referencedRelation: "interactions"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "promises_rent_cycle_id_tenant_id_fkey"
+            columns: ["rent_cycle_id", "tenant_id"]
+            isOneToOne: false
+            referencedRelation: "rent_cycles"
+            referencedColumns: ["id", "tenant_id"]
+          },
+          {
+            foreignKeyName: "promises_tenant_id_fkey"
+            columns: ["tenant_id"]
+            isOneToOne: false
+            referencedRelation: "tenants"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      rent_cycles: {
+        Row: {
+          amount_due_paise: number
+          amount_paid_paise: number
+          created_at: string
+          due_date: string
+          id: string
+          needs_check_reason: string | null
+          period: string
+          status: Database["public"]["Enums"]["rent_status"]
+          tenant_id: string
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          amount_due_paise: number
+          amount_paid_paise?: number
+          created_at?: string
+          due_date: string
+          id?: string
+          needs_check_reason?: string | null
+          period: string
+          status?: Database["public"]["Enums"]["rent_status"]
+          tenant_id: string
+          updated_at?: string
+        }
+        Update: {
+          amount_due_paise?: number
+          amount_paid_paise?: number
+          created_at?: string
+          due_date?: string
+          id?: string
+          needs_check_reason?: string | null
+          period?: string
+          status?: Database["public"]["Enums"]["rent_status"]
+          tenant_id?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "rent_cycles_tenant_id_fkey"
+            columns: ["tenant_id"]
+            isOneToOne: false
+            referencedRelation: "tenants"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      tenants: {
+        Row: {
+          archived_at: string | null
+          created_at: string
+          due_day: number
+          id: string
+          is_demo: boolean
+          language: Database["public"]["Enums"]["tenant_language"]
+          monthly_rent_paise: number
+          move_in_date: string | null
+          name: string
+          notes: string | null
+          opted_out_at: string | null
+          phone: string
+          unit: string
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          archived_at?: string | null
+          created_at?: string
+          due_day: number
+          id?: string
+          is_demo?: boolean
+          language?: Database["public"]["Enums"]["tenant_language"]
+          monthly_rent_paise: number
+          move_in_date?: string | null
+          name: string
+          notes?: string | null
+          opted_out_at?: string | null
+          phone: string
+          unit: string
+          updated_at?: string
+        }
+        Update: {
+          archived_at?: string | null
+          created_at?: string
+          due_day?: number
+          id?: string
+          is_demo?: boolean
+          language?: Database["public"]["Enums"]["tenant_language"]
+          monthly_rent_paise?: number
+          move_in_date?: string | null
+          name?: string
+          notes?: string | null
+          opted_out_at?: string | null
+          phone?: string
+          unit?: string
+          updated_at?: string
+        }
+        Relationships: []
+      }
+    }
+    Views: {
+      [_ in never]: never
+    }
     Functions: {
-      kiraya_today: { Args: Record<string, never>; Returns: string };
-      rent_due_date: { Args: { p_period: string; p_due_day: number }; Returns: string };
+      claim_landlord: {
+        Args: { p_name: string; p_phone?: string }
+        Returns: {
+          created_at: string
+          id: string
+          name: string
+          phone: string | null
+          updated_at: string
+        }
+        SetofOptions: {
+          from: "*"
+          to: "landlord"
+          isOneToOne: true
+          isSetofReturn: false
+        }
+      }
       compute_rent_cycle_status: {
-        Args: { p_cycle_id: string };
-        Returns: Database["public"]["Enums"]["rent_status"];
-      };
-      refresh_rent_cycle: { Args: { p_cycle_id: string }; Returns: undefined };
-      refresh_all_rent_cycles: { Args: Record<string, never>; Returns: undefined };
-      create_rent_cycles: { Args: { p_period: string }; Returns: number };
-      is_landlord: { Args: Record<string, never>; Returns: boolean };
-      claim_landlord: { Args: { p_name: string; p_phone?: string }; Returns: LandlordRow };
-    };
+        Args: { p_cycle_id: string }
+        Returns: Database["public"]["Enums"]["rent_status"]
+      }
+      create_rent_cycles: { Args: { p_period: string }; Returns: number }
+      is_landlord: { Args: Record<PropertyKey, never>; Returns: boolean }
+      kiraya_today: { Args: Record<PropertyKey, never>; Returns: string }
+      refresh_all_rent_cycles: {
+        Args: Record<PropertyKey, never>
+        Returns: undefined
+      }
+      refresh_rent_cycle: { Args: { p_cycle_id: string }; Returns: undefined }
+      rent_cycle_status: {
+        Args: {
+          p_amount_due: number
+          p_amount_paid: number
+          p_cycle_id: string
+          p_due_date: string
+          p_needs_check_reason: string
+        }
+        Returns: Database["public"]["Enums"]["rent_status"]
+      }
+      rent_due_date: {
+        Args: { p_due_day: number; p_period: string }
+        Returns: string
+      }
+    }
     Enums: {
-      rent_status: "paid" | "partly_paid" | "promised" | "pending" | "overdue" | "needs_check";
-      tenant_language: "hi" | "en" | "hinglish";
-      promise_status: "open" | "kept" | "broken" | "cancelled";
-      interaction_channel: "call" | "whatsapp";
-      interaction_direction: "outbound" | "inbound";
-      interaction_status: "queued" | "in_progress" | "completed" | "no_answer" | "busy" | "voicemail" | "failed";
-      issue_kind: "payment_claim" | "dispute" | "maintenance" | "complaint" | "other";
-      issue_status: "open" | "resolved";
-      payment_source: "razorpay" | "manual";
-    };
-    CompositeTypes: { [_ in never]: never };
-  };
-};
+      interaction_channel: "call" | "whatsapp"
+      interaction_direction: "outbound" | "inbound"
+      interaction_status:
+        | "queued"
+        | "in_progress"
+        | "completed"
+        | "no_answer"
+        | "busy"
+        | "voicemail"
+        | "failed"
+      issue_kind:
+        | "payment_claim"
+        | "dispute"
+        | "maintenance"
+        | "complaint"
+        | "other"
+      issue_status: "open" | "resolved"
+      payment_source: "razorpay" | "manual"
+      promise_status: "open" | "kept" | "broken" | "cancelled"
+      rent_status:
+        | "paid"
+        | "partly_paid"
+        | "promised"
+        | "pending"
+        | "overdue"
+        | "needs_check"
+      tenant_language: "hi" | "en" | "hinglish"
+    }
+    CompositeTypes: {
+      [_ in never]: never
+    }
+  }
+}
 
-type PublicSchema = Database["public"];
-export type Tables<T extends keyof PublicSchema["Tables"]> = PublicSchema["Tables"][T]["Row"];
-export type TablesInsert<T extends keyof PublicSchema["Tables"]> = PublicSchema["Tables"][T]["Insert"];
-export type TablesUpdate<T extends keyof PublicSchema["Tables"]> = PublicSchema["Tables"][T]["Update"];
-export type Enums<T extends keyof PublicSchema["Enums"]> = PublicSchema["Enums"][T];
+type DatabaseWithoutInternals = Omit<Database, "__InternalSupabase">
+
+type DefaultSchema = DatabaseWithoutInternals[Extract<keyof Database, "public">]
+
+export type Tables<
+  DefaultSchemaTableNameOrOptions extends
+    | keyof (DefaultSchema["Tables"] & DefaultSchema["Views"])
+    | { schema: keyof DatabaseWithoutInternals },
+  TableName extends (DefaultSchemaTableNameOrOptions extends {
+    schema: keyof DatabaseWithoutInternals
+  }
+    ? keyof (DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"] &
+        DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Views"])
+    : never) = never,
+> = DefaultSchemaTableNameOrOptions extends {
+  schema: keyof DatabaseWithoutInternals
+}
+  ? (DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"] &
+      DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Views"])[TableName] extends {
+      Row: infer R
+    }
+    ? R
+    : never
+  : DefaultSchemaTableNameOrOptions extends keyof (DefaultSchema["Tables"] &
+        DefaultSchema["Views"])
+    ? (DefaultSchema["Tables"] &
+        DefaultSchema["Views"])[DefaultSchemaTableNameOrOptions] extends {
+        Row: infer R
+      }
+      ? R
+      : never
+    : never
+
+export type TablesInsert<
+  DefaultSchemaTableNameOrOptions extends
+    | keyof DefaultSchema["Tables"]
+    | { schema: keyof DatabaseWithoutInternals },
+  TableName extends (DefaultSchemaTableNameOrOptions extends {
+    schema: keyof DatabaseWithoutInternals
+  }
+    ? keyof DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"]
+    : never) = never,
+> = DefaultSchemaTableNameOrOptions extends {
+  schema: keyof DatabaseWithoutInternals
+}
+  ? DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"][TableName] extends {
+      Insert: infer I
+    }
+    ? I
+    : never
+  : DefaultSchemaTableNameOrOptions extends keyof DefaultSchema["Tables"]
+    ? DefaultSchema["Tables"][DefaultSchemaTableNameOrOptions] extends {
+        Insert: infer I
+      }
+      ? I
+      : never
+    : never
+
+export type TablesUpdate<
+  DefaultSchemaTableNameOrOptions extends
+    | keyof DefaultSchema["Tables"]
+    | { schema: keyof DatabaseWithoutInternals },
+  TableName extends (DefaultSchemaTableNameOrOptions extends {
+    schema: keyof DatabaseWithoutInternals
+  }
+    ? keyof DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"]
+    : never) = never,
+> = DefaultSchemaTableNameOrOptions extends {
+  schema: keyof DatabaseWithoutInternals
+}
+  ? DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"][TableName] extends {
+      Update: infer U
+    }
+    ? U
+    : never
+  : DefaultSchemaTableNameOrOptions extends keyof DefaultSchema["Tables"]
+    ? DefaultSchema["Tables"][DefaultSchemaTableNameOrOptions] extends {
+        Update: infer U
+      }
+      ? U
+      : never
+    : never
+
+export type Enums<
+  DefaultSchemaEnumNameOrOptions extends
+    | keyof DefaultSchema["Enums"]
+    | { schema: keyof DatabaseWithoutInternals },
+  EnumName extends (DefaultSchemaEnumNameOrOptions extends {
+    schema: keyof DatabaseWithoutInternals
+  }
+    ? keyof DatabaseWithoutInternals[DefaultSchemaEnumNameOrOptions["schema"]]["Enums"]
+    : never) = never,
+> = DefaultSchemaEnumNameOrOptions extends {
+  schema: keyof DatabaseWithoutInternals
+}
+  ? DatabaseWithoutInternals[DefaultSchemaEnumNameOrOptions["schema"]]["Enums"][EnumName]
+  : DefaultSchemaEnumNameOrOptions extends keyof DefaultSchema["Enums"]
+    ? DefaultSchema["Enums"][DefaultSchemaEnumNameOrOptions]
+    : never
+
+export type CompositeTypes<
+  PublicCompositeTypeNameOrOptions extends
+    | keyof DefaultSchema["CompositeTypes"]
+    | { schema: keyof DatabaseWithoutInternals },
+  CompositeTypeName extends (PublicCompositeTypeNameOrOptions extends {
+    schema: keyof DatabaseWithoutInternals
+  }
+    ? keyof DatabaseWithoutInternals[PublicCompositeTypeNameOrOptions["schema"]]["CompositeTypes"]
+    : never) = never,
+> = PublicCompositeTypeNameOrOptions extends {
+  schema: keyof DatabaseWithoutInternals
+}
+  ? DatabaseWithoutInternals[PublicCompositeTypeNameOrOptions["schema"]]["CompositeTypes"][CompositeTypeName]
+  : PublicCompositeTypeNameOrOptions extends keyof DefaultSchema["CompositeTypes"]
+    ? DefaultSchema["CompositeTypes"][PublicCompositeTypeNameOrOptions]
+    : never
+
+export const Constants = {
+  public: {
+    Enums: {
+      interaction_channel: ["call", "whatsapp"],
+      interaction_direction: ["outbound", "inbound"],
+      interaction_status: [
+        "queued",
+        "in_progress",
+        "completed",
+        "no_answer",
+        "busy",
+        "voicemail",
+        "failed",
+      ],
+      issue_kind: [
+        "payment_claim",
+        "dispute",
+        "maintenance",
+        "complaint",
+        "other",
+      ],
+      issue_status: ["open", "resolved"],
+      payment_source: ["razorpay", "manual"],
+      promise_status: ["open", "kept", "broken", "cancelled"],
+      rent_status: [
+        "paid",
+        "partly_paid",
+        "promised",
+        "pending",
+        "overdue",
+        "needs_check",
+      ],
+      tenant_language: ["hi", "en", "hinglish"],
+    },
+  },
+} as const

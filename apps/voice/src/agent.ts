@@ -1,6 +1,5 @@
-import Anthropic from "@anthropic-ai/sdk";
-
-// specs/05-voice-call.md. Phase 6 adds the tenant's record; phase 7 adds tools.
+// The call agent's brain: Google Gemini over its streaming REST API (no SDK). specs/05-voice-call.md
+// Phase 6 adds the tenant's record; phase 7 adds tools.
 
 export const SYSTEM_PROMPT_EN = `You are the AI assistant of a landlord in India, speaking to their tenant on a phone call about rent.
 
@@ -16,44 +15,98 @@ What you know:
 Ending:
 - If the tenant asks you to stop calling or says they are busy, apologise briefly and say goodbye.`;
 
-export type History = Anthropic.Beta.BetaMessageParam[];
+export interface Turn {
+  role: "user" | "assistant";
+  content: string;
+}
+export type History = Turn[];
 
 export type ReplyOutcome = "ok" | "aborted" | "failed";
 
 /** Streams one reply. Calls `onToken` for each text delta. Never throws. */
 export type ReplyFn = (history: History, signal: AbortSignal, onToken: (token: string) => void) => Promise<{ outcome: ReplyOutcome; text: string }>;
 
-export function createReplyFn(client: Anthropic, model: string, log?: (msg: string) => void): ReplyFn {
+const GEMINI_BASE = "https://generativelanguage.googleapis.com/v1beta";
+
+/** Finish reasons that mean the model declined or was blocked. */
+const BLOCKED = new Set(["SAFETY", "RECITATION", "BLOCKLIST", "PROHIBITED_CONTENT", "SPII", "OTHER"]);
+
+/** Gemini `contents`: assistant turns are role "model"; same-role neighbours are merged. */
+export function toGeminiContents(history: History) {
+  const contents: { role: "user" | "model"; parts: { text: string }[] }[] = [];
+  for (const turn of history) {
+    const role = turn.role === "assistant" ? "model" : "user";
+    const prev = contents.at(-1);
+    if (prev?.role === role) prev.parts[0]!.text += `\n${turn.content}`;
+    else contents.push({ role, parts: [{ text: turn.content }] });
+  }
+  return contents;
+}
+
+interface GeminiChunk {
+  candidates?: { content?: { parts?: { text?: string; thought?: boolean }[] }; finishReason?: string }[];
+  promptFeedback?: { blockReason?: string };
+}
+
+export interface GeminiOptions {
+  apiKey: string;
+  model: string;
+  log?: (msg: string) => void;
+  fetchFn?: typeof fetch;
+}
+
+export function createReplyFn({ apiKey, model, log, fetchFn = fetch }: GeminiOptions): ReplyFn {
   return async (history, signal, onToken) => {
     let text = "";
+    let blocked: string | undefined;
     try {
-      const stream = client.beta.messages.stream(
-        {
-          model,
-          max_tokens: 300,
-          system: SYSTEM_PROMPT_EN,
-          messages: history,
-          thinking: { type: "between_tools" }, // no thinking before the first word: lowest latency
-          output_config: { effort: "low" },
-          betas: ["server-side-fallback-2026-07-01"],
-          fallbacks: "default", // if the model declines, the API retries on a fallback model
-        },
-        { signal },
-      );
-      stream.on("text", (delta) => {
-        if (signal.aborted) return;
-        text += delta;
-        onToken(delta);
+      const res = await fetchFn(`${GEMINI_BASE}/models/${encodeURIComponent(model)}:streamGenerateContent?alt=sse`, {
+        method: "POST",
+        headers: { "x-goog-api-key": apiKey, "content-type": "application/json" },
+        body: JSON.stringify({
+          systemInstruction: { parts: [{ text: SYSTEM_PROMPT_EN }] },
+          contents: toGeminiContents(history),
+          generationConfig: { maxOutputTokens: 300, thinkingConfig: { thinkingLevel: "minimal" } }, // lowest time to first word
+        }),
+        signal,
       });
-      const message = await stream.finalMessage();
-      if (message.stop_reason === "refusal") {
-        log?.(`reply refused (${message.stop_details?.category ?? "unknown"})`);
+      if (!res.ok || !res.body) {
+        log?.(`reply failed: HTTP ${res.status}`);
+        return { outcome: "failed", text };
+      }
+
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = "";
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        const lines = buffer.split(/\r?\n/);
+        buffer = lines.pop() ?? "";
+        for (const line of lines) {
+          if (!line.startsWith("data:")) continue;
+          const chunk = JSON.parse(line.slice(5)) as GeminiChunk;
+          blocked ??= chunk.promptFeedback?.blockReason;
+          const candidate = chunk.candidates?.[0];
+          if (candidate?.finishReason && BLOCKED.has(candidate.finishReason)) blocked ??= candidate.finishReason;
+          for (const part of candidate?.content?.parts ?? []) {
+            if (!part.text || part.thought || signal.aborted) continue;
+            text += part.text;
+            onToken(part.text);
+          }
+        }
+      }
+
+      if (signal.aborted) return { outcome: "aborted", text };
+      if (blocked || !text.trim()) {
+        log?.(`reply ${blocked ? `blocked (${blocked})` : "was empty"}`);
         return { outcome: "failed", text };
       }
       return { outcome: "ok", text };
     } catch (err) {
       if (signal.aborted) return { outcome: "aborted", text };
-      log?.(`reply failed: ${err instanceof Anthropic.APIError ? `HTTP ${err.status}` : err instanceof Error ? err.name : "unknown"}`);
+      log?.(`reply failed: ${err instanceof Error ? err.name : "unknown"}`);
       return { outcome: "failed", text };
     }
   };

@@ -2,9 +2,13 @@ import Fastify, { type FastifyInstance, type FastifyServerOptions } from "fastif
 import formbody from "@fastify/formbody";
 import websocket from "@fastify/websocket";
 import type { ReplyFn } from "./agent.ts";
+import type { UnsignedCallVerifier } from "./call-verify.ts";
 import { runServiceChecks, type ServiceCheck } from "./health.ts";
 import { RelaySession, type CallStore } from "./relay-session.ts";
-import { isValidTwilioRequest, publicUrl } from "./twilio.ts";
+import { WELCOME_GREETING_EN } from "./relay-config.ts";
+import { buildRelayTwiml, HANGUP_TWIML, isValidTwilioRequest, publicUrl } from "./twilio.ts";
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export interface CallRoutesOptions {
   authToken: string;
@@ -12,6 +16,11 @@ export interface CallRoutesOptions {
   publicVoiceUrl: string;
   reply: ReplyFn;
   store: CallStore & { applyTwilioStatus(callSid: string, twilioStatus: string): Promise<void> };
+  /**
+   * Checks an unsigned TwiML or relay request against our call records and Twilio's API.
+   * Twilio trial accounts send these unsigned. Omit to require signatures everywhere.
+   */
+  verifyUnsignedCall?: UnsignedCallVerifier;
   maxCallMs?: number;
 }
 
@@ -57,16 +66,49 @@ function registerCallRoutes(app: FastifyInstance, opts: CallRoutesOptions) {
     return reply.code(204).send();
   });
 
+  // Twilio fetches this when the tenant answers; it connects the call to the relay WebSocket.
+  app.post<{ Body: Record<string, string>; Querystring: { interactionId?: string } }>("/twilio/twiml", async (request, reply) => {
+    const signature = request.headers["x-twilio-signature"];
+    const interactionId = request.query.interactionId;
+    const body = request.body ?? {};
+    if (typeof signature === "string") {
+      // Signed: the signature covers the full URL, query string included.
+      if (!isValidTwilioRequest(opts.authToken, signature, publicUrl(opts.publicVoiceUrl, request.url), body)) return reply.code(403).send();
+    } else {
+      // Unsigned (Twilio trial accounts): only for a live call we placed, confirmed with Twilio's API.
+      const verified =
+        opts.verifyUnsignedCall !== undefined &&
+        typeof interactionId === "string" &&
+        typeof body.CallSid === "string" &&
+        (await opts.verifyUnsignedCall(interactionId, body.CallSid, typeof body.AccountSid === "string" ? body.AccountSid : ""));
+      if (!verified) {
+        request.log.warn("twiml: rejected unsigned request that doesn't match a live call");
+        return reply.code(403).send();
+      }
+      request.log.info(`twiml: unsigned request verified with Twilio for call ${body.CallSid}`);
+    }
+    reply.type("text/xml");
+    if (!interactionId || !UUID.test(interactionId)) return HANGUP_TWIML;
+    return buildRelayTwiml({ wsUrl: relayUrls[0]!, interactionId, greeting: WELCOME_GREETING_EN });
+  });
+
   app.get(
     "/relay",
     {
       websocket: true,
-      // Reject the upgrade unless Twilio signed it.
+      // A signature, if present, must be valid. Unsigned upgrades (trial accounts) are allowed only when
+      // unsigned verification is configured; the session then checks the call with Twilio at setup.
       preValidation: async (request, reply) => {
         const signature = request.headers["x-twilio-signature"];
-        const sig = typeof signature === "string" ? signature : undefined;
-        if (!relayUrls.some((url) => isValidTwilioRequest(opts.authToken, sig, url))) {
-          request.log.warn("relay: rejected WebSocket without a valid Twilio signature");
+        if (typeof signature === "string") {
+          if (!relayUrls.some((url) => isValidTwilioRequest(opts.authToken, signature, url))) {
+            request.log.warn("relay: rejected WebSocket with an invalid Twilio signature");
+            return reply.code(403).send();
+          }
+          return;
+        }
+        if (!opts.verifyUnsignedCall) {
+          request.log.warn("relay: rejected WebSocket without a Twilio signature");
           return reply.code(403).send();
         }
       },
@@ -81,6 +123,8 @@ function registerCallRoutes(app: FastifyInstance, opts: CallRoutesOptions) {
         close: () => socket.close(1008, "unknown call"),
         log: (msg) => request.log.info(msg),
         maxCallMs: opts.maxCallMs,
+        // Unsigned connection: setup must match a live call we placed (checked with Twilio's API).
+        verifyUnsigned: typeof request.headers["x-twilio-signature"] === "string" ? undefined : opts.verifyUnsignedCall,
       });
       socket.on("message", (data: Buffer) => void session.receive(data.toString()));
       socket.on("close", () => void session.closeSession());

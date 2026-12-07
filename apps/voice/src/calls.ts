@@ -1,7 +1,7 @@
 import { istMinutes, istToday, monthStart, type VoiceEnv } from "@kiraya/shared";
 import type { Db } from "./db.ts";
-import { CALL_WINDOW_IST, WELCOME_GREETING_EN } from "./relay-config.ts";
-import { buildRelayTwiml, publicUrl, type TwilioClient } from "./twilio.ts";
+import { CALL_WINDOW_IST } from "./relay-config.ts";
+import { publicUrl, twimlUrl, type TwilioClient } from "./twilio.ts";
 
 // specs/05-voice-call.md
 
@@ -71,19 +71,20 @@ export async function startCall({ db, twilio, env, now = new Date() }: StartCall
     const call = await twilio.calls.create({
       to: tenant!.phone,
       from: env.TWILIO_PHONE_NUMBER,
-      twiml: buildRelayTwiml({
-        wsUrl: publicUrl(env.PUBLIC_VOICE_URL, "/relay", "wss"),
-        interactionId: interaction.id,
-        greeting: WELCOME_GREETING_EN,
-      }),
+      // Twilio fetches the TwiML from us (POST). Trial accounts reject inline `twiml`, `method` and
+      // `statusCallbackMethod`, so only `url`, `statusCallback` and `statusCallbackEvent` are sent.
+      url: twimlUrl(env.PUBLIC_VOICE_URL, interaction.id),
       statusCallback: publicUrl(env.PUBLIC_VOICE_URL, "/twilio/call-status"),
       statusCallbackEvent: ["initiated", "ringing", "answered", "completed"],
-      statusCallbackMethod: "POST",
     });
     await db.from("interactions").update({ twilio_sid: call.sid }).eq("id", interaction.id);
     return { ok: true, interactionId: interaction.id, callSid: call.sid };
-  } catch {
+  } catch (err) {
     await db.from("interactions").update({ status: "failed", ended_at: new Date().toISOString() }).eq("id", interaction.id);
-    return { ok: false, reason: "Twilio rejected the call. On a trial account, the number must be a verified caller ID." };
+    const code = err && typeof err === "object" && "code" in err ? ` (Twilio error ${String(err.code)}, see twilio.com/docs/errors/${String(err.code)})` : "";
+    return {
+      ok: false,
+      reason: `Twilio rejected the call${code}. On a trial account, Twilio only calls verified recipients (error 573002 means the tenant's phone isn't one). Also check TWILIO_PHONE_NUMBER.`,
+    };
   }
 }
