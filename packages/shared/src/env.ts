@@ -39,6 +39,9 @@ export const dashboardEnvSchema = z.object({
   // Server-only: the dashboard streams call recordings from Twilio (specs/09-call-records.md).
   TWILIO_ACCOUNT_SID: voiceEnvSchema.shape.TWILIO_ACCOUNT_SID,
   TWILIO_AUTH_TOKEN: voiceEnvSchema.shape.TWILIO_AUTH_TOKEN,
+  // The Send reminder button sends WhatsApp messages; statuses come back to the voice server (specs/10-whatsapp.md).
+  TWILIO_WHATSAPP_FROM: voiceEnvSchema.shape.TWILIO_WHATSAPP_FROM,
+  PUBLIC_VOICE_URL: voiceEnvSchema.shape.PUBLIC_VOICE_URL,
 });
 
 export type DashboardEnv = z.infer<typeof dashboardEnvSchema>;

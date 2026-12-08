@@ -7,10 +7,13 @@ import { StatusBadge } from "@/components/status-badge";
 import { buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { requireLandlord } from "@/lib/auth.ts";
+import { loadReminder } from "@/lib/reminder.ts";
 import { CallsList } from "./calls-list";
 import { IssuesList } from "./issues-list";
+import { MessagesList } from "./messages-list";
 import { PaymentDrawer } from "./payment-drawer";
 import { PaymentsList } from "./payments-list";
+import { ReminderDrawer } from "./reminder-drawer";
 import { TenantActions } from "./tenant-actions";
 
 export const metadata: Metadata = { title: "Tenant · Kiraya" };
@@ -20,7 +23,7 @@ export default async function TenantPage({ params }: { params: Promise<{ id: str
   if (!z.uuid().safeParse(id).success) notFound();
 
   const { supabase } = await requireLandlord();
-  const [{ data: t }, { data: allCycles }, { data: paymentRows }, { data: promises }, { data: issues }, { data: calls }] = await Promise.all([
+  const [{ data: t }, { data: allCycles }, { data: paymentRows }, { data: promises }, { data: issues }, { data: calls }, { data: messageRows }, reminder] = await Promise.all([
     supabase.from("tenants").select("*").eq("id", id).maybeSingle(),
     supabase
       .from("rent_cycles")
@@ -47,6 +50,14 @@ export default async function TenantPage({ params }: { params: Promise<{ id: str
       .eq("channel", "call")
       .order("created_at", { ascending: false })
       .limit(10),
+    supabase
+      .from("interactions")
+      .select("id, direction, status, body, summary, created_at, started_at")
+      .eq("tenant_id", id)
+      .eq("channel", "whatsapp")
+      .order("created_at", { ascending: false })
+      .limit(20),
+    loadReminder(supabase, id),
   ]);
   if (!t) notFound();
 
@@ -126,6 +137,7 @@ export default async function TenantPage({ params }: { params: Promise<{ id: str
 
       <div className="grid gap-2">
         {openCycles.length ? <PaymentDrawer tenantId={t.id} cycles={openCycles} today={today} /> : null}
+        <ReminderDrawer tenantId={t.id} preview={reminder.ok ? reminder.text : null} reason={reminder.ok ? null : reminder.reason} />
         <Link href={`/tenants/${t.id}/edit`} className={buttonVariants({ variant: "outline", size: "lg", className: "h-11 w-full" })}>
           Edit details
         </Link>
@@ -141,6 +153,11 @@ export default async function TenantPage({ params }: { params: Promise<{ id: str
       <section className="space-y-2">
         <h2 className="font-medium">Calls</h2>
         <CallsList tenantId={t.id} calls={calls ?? []} />
+      </section>
+
+      <section className="space-y-2">
+        <h2 className="font-medium">WhatsApp</h2>
+        <MessagesList messages={(messageRows ?? []).reverse()} />
       </section>
 
       <section className="space-y-2">

@@ -227,3 +227,33 @@ describe("unsigned Twilio requests (trial accounts)", () => {
     await app.close();
   });
 });
+
+describe("WhatsApp routes", () => {
+  const authToken = "test-auth-token";
+  const base = "https://voice.example.com";
+  const form = (params: Record<string, string>) => new URLSearchParams(params).toString();
+
+  it("checks the signature, answers at once, and hands the message over", async () => {
+    const handled: Record<string, string>[] = [];
+    const statuses: Record<string, string>[] = [];
+    const app = await buildServer({
+      whatsapp: { authToken, publicVoiceUrl: base, handle: async (p) => void handled.push(p), applyStatus: async (p) => void statuses.push(p) },
+    });
+    await app.ready();
+    const params = { From: "whatsapp:+919812345678", Body: "hi", MessageSid: "SM1" };
+    const post = (url: string, signature: string) =>
+      app.inject({ method: "POST", url, payload: form(params), headers: { "content-type": "application/x-www-form-urlencoded", "x-twilio-signature": signature } });
+
+    expect((await post("/twilio/whatsapp", "bogus")).statusCode).toBe(403);
+    expect((await post("/twilio/message-status", "bogus")).statusCode).toBe(403);
+    expect(handled).toEqual([]);
+
+    const res = await post("/twilio/whatsapp", twilio.getExpectedTwilioSignature(authToken, `${base}/twilio/whatsapp`, params));
+    expect(res.statusCode).toBe(200);
+    expect(res.body).toBe("<Response/>");
+    expect(handled).toEqual([params]);
+    expect((await post("/twilio/message-status", twilio.getExpectedTwilioSignature(authToken, `${base}/twilio/message-status`, params))).statusCode).toBe(204);
+    expect(statuses).toEqual([params]);
+    await app.close();
+  });
+});

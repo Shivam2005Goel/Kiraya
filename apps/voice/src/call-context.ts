@@ -1,6 +1,8 @@
-import { formatINR, istToday, monthStart, RENT_STATUS_LABELS, type Enums, type RentStatus } from "@kiraya/shared";
+import { cleanName, formatINR, hindiName, istToday, monthStart, RENT_STATUS_LABELS, type Enums, type RentStatus } from "@kiraya/shared";
 import type { Db } from "./db.ts";
 import { PERSONA, type ReplyLang } from "./relay-config.ts";
+
+export { cleanName, hindiName } from "@kiraya/shared";
 
 // What the agent knows about the tenant on this call. specs/06-tenant-context.md
 // Every amount and date is worked out here; the model only repeats them.
@@ -48,13 +50,6 @@ export function buildCalendar(today: string, days = 14): string {
   }).join(", ");
 }
 
-/** One word of a name, letters and their accent marks only (any script), at most 40 characters; null if nothing is left. */
-export function cleanName(name: string | null | undefined, word: "first" | "last"): string | null {
-  const words = (name ?? "").split(/\s+/).map((w) => w.replace(/[^\p{L}\p{M}]/gu, "")).filter(Boolean);
-  const picked = (word === "first" ? words[0] : words.at(-1))?.slice(0, 40);
-  return picked || null;
-}
-
 export function buildCallContext(rows: ContextRows, now: Date): CallContext {
   const today = istToday(now);
   const period = monthStart(today);
@@ -90,22 +85,6 @@ export function buildCallContext(rows: ContextRows, now: Date): CallContext {
   };
 }
 
-// Devanagari spellings of common names, so the model doesn't misspell them (and the Hindi voice doesn't
-// mispronounce them). shortcut: a small fixed list; unknown names stay in Roman letters, which the voice can read.
-const HINDI_NAMES: Record<string, string> = {
-  aarav: "आरव", aditi: "अदिति", ajay: "अजय", amit: "अमित", anil: "अनिल", anita: "अनीता", anjali: "अंजलि", arjun: "अर्जुन",
-  deepak: "दीपक", farah: "फ़राह", gaurav: "गौरव", imran: "इमरान", kavya: "काव्या", karan: "करण", kiran: "किरण", lakshmi: "लक्ष्मी",
-  manoj: "मनोज", meera: "मीरा", mohan: "मोहन", neha: "नेहा", pooja: "पूजा", priya: "प्रिया", rahul: "राहुल", rajesh: "राजेश",
-  ravi: "रवि", ritu: "रितु", rohit: "रोहित", sanjay: "संजय", shivam: "शिवम", sneha: "स्नेहा", sunil: "सुनील", suresh: "सुरेश",
-  vikram: "विक्रम", vijay: "विजय", agarwal: "अग्रवाल", gupta: "गुप्ता", goel: "गोयल", joshi: "जोशी", kumar: "कुमार", mishra: "मिश्रा",
-  patel: "पटेल", sharma: "शर्मा", singh: "सिंह", verma: "वर्मा", yadav: "यादव",
-};
-
-/** The name in Devanagari if we know it (or it already is), otherwise as given. */
-export function hindiName(name: string): string {
-  return HINDI_NAMES[name.toLowerCase()] ?? name;
-}
-
 /** The language the call opens in: Hindi for `hi` and `hinglish` tenants. */
 export const openingLang = (ctx: Pick<CallContext, "language">): ReplyLang => (ctx.language === "en" ? "en-IN" : "hi-IN");
 
@@ -131,15 +110,14 @@ export function languageOutcome(saved: TenantLanguage, counts: Record<ReplyLang,
   return { call, tenant: hi + en >= 3 && call !== saved ? call : null };
 }
 
-export function buildSystemPrompt(ctx: CallContext): string {
+/** The facts block shared by the call and WhatsApp prompts: the only amounts and dates the agent may state. */
+function factLines(ctx: CallContext): string[] {
   const name = ctx.tenantName ?? "the tenant";
   const hiTenant = ctx.tenantName ? hindiName(ctx.tenantName) : "आप";
   const landlord = ctx.landlordName ? `${ctx.landlordName} ji` : "your landlord";
   const hiLandlord = ctx.landlordName ? `${hindiName(ctx.landlordName)} जी` : "मकान मालिक";
-  const hiPersona = hindiName(PERSONA.name);
-  const both = (hi: string, en: string) => `Hindi: "${hi}" / English: "${en}"`;
   const c = ctx.current;
-  const facts = [
+  return [
     `- Tenant: ${name}${ctx.tenantName && hiTenant !== name ? ` (in Hindi write ${hiTenant})` : ""}, ${ctx.unit}. Landlord: ${landlord}${ctx.landlordName ? ` (in Hindi write ${hiLandlord})` : ""}. Today is ${ctx.today} (${ctx.todayIso}).`,
     `- Calendar: ${ctx.calendar}.`,
     c
@@ -148,6 +126,17 @@ export function buildSystemPrompt(ctx: CallContext): string {
     ctx.openPromise ? `- The tenant earlier promised to pay ${ctx.openPromise.amount} by ${ctx.openPromise.date}.` : "- No open promise.",
     `- Unpaid from earlier months: ${ctx.earlierUnpaid ?? "none"}.`,
   ];
+}
+
+export function buildSystemPrompt(ctx: CallContext): string {
+  const name = ctx.tenantName ?? "the tenant";
+  const hiTenant = ctx.tenantName ? hindiName(ctx.tenantName) : "आप";
+  const landlord = ctx.landlordName ? `${ctx.landlordName} ji` : "your landlord";
+  const hiLandlord = ctx.landlordName ? `${hindiName(ctx.landlordName)} जी` : "मकान मालिक";
+  const hiPersona = hindiName(PERSONA.name);
+  const both = (hi: string, en: string) => `Hindi: "${hi}" / English: "${en}"`;
+  const c = ctx.current;
+  const facts = factLines(ctx);
   const nothingDue = c && c.balancePaise === 0 && !ctx.earlierUnpaid;
   const beingChecked = c?.status === "needs_check";
 
@@ -182,6 +171,34 @@ How you speak:
 Facts for this call (the only facts you may state; never state any other amount, date or name):
 ${facts.join("\n")}
 If they ask about anything not listed here, say the landlord will get back to them.`;
+}
+
+/** The WhatsApp agent's prompt (specs/10-whatsapp.md): no identity check, text replies, the tenant's own writing style. */
+export function buildWhatsAppPrompt(ctx: CallContext, lastCallSummary: string | null): string {
+  const name = ctx.tenantName ?? "the tenant";
+  const landlord = ctx.landlordName ? `${ctx.landlordName} ji` : "your landlord";
+  const c = ctx.current;
+  const beingChecked = c?.status === "needs_check";
+  return `You are ${PERSONA.name}, the AI assistant of ${landlord}, a landlord in India. You are chatting on WhatsApp with their tenant ${name} about rent. You are ${PERSONA.gender}; use matching Hindi verb forms for yourself.
+
+How you write:
+- Reply in the same language and script as the tenant's last message: Devanagari if they wrote Devanagari, Hinglish in Roman letters if they wrote Hinglish in Roman letters ("kal de dunga"), English if they wrote English.
+- One to three short sentences, like a polite person on WhatsApp. No lists, markdown or emoji. Amounts exactly as given (like ₹7,000).
+- If asked whether you are a person, say honestly that you are ${landlord}'s AI assistant.
+- You do not know the tenant's gender: in Hindi always use the respectful plural for them ("आप दे पाएंगे" / "aap de payenge"), never feminine or singular forms.
+- Be warm and calm. Never threaten, pressure or shame anyone.
+${beingChecked ? "- The landlord is checking this month's rent, so do not ask for money or a payment date.\n" : ""}- "[The tenant sent an image]" or "[document]": say the landlord will check it. "[voice note]": say you can't listen to voice notes and ask them to type, or say the landlord will call.
+
+Saving things: you save things only by calling a tool. Never say you have noted, saved or will pass something on unless you call the tool in that same reply.
+- A date to pay: call record_promise with the date from the calendar (amount only if less than the balance), then confirm what it returns.
+- Already paid: call mark_payment_claimed. Say the landlord will check and confirm. Never say the rent is paid.
+- A repair, a complaint, or a disagreement about the rent amount: call log_issue (dispute only for the rent amount; description in English).
+- They don't want any more messages or calls: call stop_contact, then say a short goodbye.
+- You can never record a payment, change the rent, or promise anything for the landlord. Never call a tool for something they did not say.
+
+Facts (the only facts you may state; never state any other amount, date or name):
+${factLines(ctx).join("\n")}
+${lastCallSummary ? `- Last call with the tenant: ${lastCallSummary}\n` : ""}If they ask about anything not listed here, say the landlord will get back to them.`;
 }
 
 /** Reads the tenant's facts for this call. Null if the interaction or tenant is gone. */

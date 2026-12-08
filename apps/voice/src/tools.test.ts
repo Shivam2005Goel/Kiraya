@@ -109,6 +109,17 @@ describe("tools", () => {
     expect(writes[1]).toMatchObject({ table: "issues", row: { kind: "other", rent_cycle_id: null } });
   });
 
+  it("on WhatsApp, offers stop_contact instead of end_call", async () => {
+    const { db, writes } = fakeDb();
+    const kit = createToolKit(db, SCOPE, NOW, "whatsapp");
+    expect(kit.declarations.map((d) => (d as { name: string }).name)).toEqual(["record_promise", "mark_payment_claimed", "log_issue", "stop_contact"]);
+    expect((await kit.run("end_call", { reason: "done" })).response.error).toContain("no tool called");
+    expect(await kit.run("stop_contact", {})).toMatchObject({ note: "Asked not to be contacted; contact paused" });
+    expect(writes[0]).toMatchObject({ table: "tenants", row: { opted_out_at: NOW().toISOString() } });
+    expect(writes[1]).toMatchObject({ table: "issues", row: { kind: "other", description: "Asked on WhatsApp not to be contacted again. Contact paused." } });
+    expect((await createToolKit(db, SCOPE, NOW).run("stop_contact", {})).response.error).toContain("no tool called");
+  });
+
   it("refuses unknown tool names, including object built-ins", async () => {
     const kit = createToolKit(fakeDb().db, SCOPE, NOW);
     expect((await kit.run("record_payment", {})).response.error).toContain("no tool called");

@@ -67,6 +67,13 @@ export const TOOL_DECLARATIONS = [
   },
 ];
 
+/** WhatsApp has no call to end; the tenant can ask to stop all contact instead (specs/10-whatsapp.md). */
+const STOP_CONTACT = {
+  name: "stop_contact",
+  description: "The tenant does not want any more reminders, messages or calls. Pauses all contact. Then say a short, polite goodbye.",
+};
+export const WHATSAPP_TOOL_DECLARATIONS = [...TOOL_DECLARATIONS.filter((t) => t.name !== "end_call"), STOP_CONTACT];
+
 const utc = (date: string) => new Date(`${date}T00:00:00Z`);
 const addDays = (date: string, days: number) => new Date(utc(date).getTime() + days * 86_400_000).toISOString().slice(0, 10);
 const spokenDate = new Intl.DateTimeFormat("en-IN", { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" });
@@ -97,7 +104,13 @@ export function cleanText(value: unknown): string | null {
 const notSaved = (reason: string): ToolResult => ({ response: { error: `Not saved: ${reason}` }, note: `Not saved: ${reason.split(". ")[0]!.replace(/\.$/, "")}` });
 const failed: ToolResult = { response: { error: "Not saved: something went wrong. Say the landlord will follow up." }, note: "Not saved: something went wrong" };
 
-export function createToolKit(db: Db, scope: ToolScope, now: () => Date = () => new Date()): ToolKit {
+export function createToolKit(db: Db, scope: ToolScope, now: () => Date = () => new Date(), channel: "call" | "whatsapp" = "call"): ToolKit {
+  const declarations = channel === "call" ? TOOL_DECLARATIONS : WHATSAPP_TOOL_DECLARATIONS;
+  // Same as the dashboard's Pause contact; the landlord can resume.
+  const pauseContact = async (why: string) => {
+    await db.from("tenants").update({ opted_out_at: now().toISOString() }).eq("id", scope.tenantId).is("opted_out_at", null);
+    await addIssue("other", why, false);
+  };
   const addIssue = async (kind: "payment_claim" | (typeof ISSUE_KINDS)[number], description: string, withCycle: boolean) => {
     const { error } = await db.from("issues").insert({
       tenant_id: scope.tenantId,
@@ -161,9 +174,7 @@ export function createToolKit(db: Db, scope: ToolScope, now: () => Date = () => 
     async end_call(args) {
       const reason = END_REASONS.find((r) => r === args.reason) ?? "done";
       if (reason === "asked_to_stop") {
-        // Same as the dashboard's Pause contact; the landlord can resume.
-        await db.from("tenants").update({ opted_out_at: now().toISOString() }).eq("id", scope.tenantId).is("opted_out_at", null);
-        await addIssue("other", "Asked on a call not to be called again. Contact paused.", false);
+        await pauseContact("Asked on a call not to be called again. Contact paused.");
       } else if (reason === "wrong_number") {
         await addIssue("other", "Answered by someone who says this is a wrong number.", false);
       }
@@ -175,10 +186,15 @@ export function createToolKit(db: Db, scope: ToolScope, now: () => Date = () => 
     },
   };
 
+  tools.stop_contact = async () => {
+    await pauseContact("Asked on WhatsApp not to be contacted again. Contact paused.");
+    return { response: { result: "Contact paused. Now say a short, polite goodbye." }, note: "Asked not to be contacted; contact paused" };
+  };
+
   return {
-    declarations: TOOL_DECLARATIONS,
+    declarations,
     async run(name, args) {
-      const tool = Object.hasOwn(tools, name) ? tools[name] : undefined;
+      const tool = declarations.some((d) => d.name === name) ? tools[name] : undefined;
       if (!tool) return notSaved(`there is no tool called ${name}.`);
       try {
         return await tool(args && typeof args === "object" ? args : {});

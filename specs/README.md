@@ -21,7 +21,7 @@ Status values: **Not written** · **Draft** (written, not yet agreed) · **Appro
 | 7 | Agent tools | [07-agent-tools.md](07-agent-tools.md) | Built; real-phone test on hold (Conversation Relay not on trial) |
 | 8 | Multilingual | [08-multilingual.md](08-multilingual.md) | Built; real-phone test on hold (Conversation Relay not on trial) |
 | 9 | Call records | [09-call-records.md](09-call-records.md) | Built; real-phone test on hold (Conversation Relay not on trial) |
-| 10 | WhatsApp | `10-whatsapp.md` | Not written |
+| 10 | WhatsApp | [10-whatsapp.md](10-whatsapp.md) | Built; Sandbox test from a real phone pending |
 | 11 | Payments | `11-payments.md` | Not written |
 | 12 | Scheduler | `12-scheduler.md` | Not written |
 | 13 | Realtime and alerts | `13-realtime-alerts.md` | Not written |

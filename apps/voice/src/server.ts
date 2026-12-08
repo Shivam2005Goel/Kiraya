@@ -37,9 +37,18 @@ export interface ServerOptions {
   serviceChecks?: Record<string, ServiceCheck>;
   /** Twilio call routes (/relay, /twilio/call-status). Omit to leave them out. */
   calls?: CallRoutesOptions;
+  /** WhatsApp webhooks (/twilio/whatsapp, /twilio/message-status). Omit to leave them out. */
+  whatsapp?: WhatsAppRouteOptions;
 }
 
-export async function buildServer({ logger = false, serviceChecks, calls }: ServerOptions = {}) {
+export interface WhatsAppRouteOptions {
+  authToken: string;
+  publicVoiceUrl: string;
+  handle(params: Record<string, string>): Promise<void>;
+  applyStatus(params: Record<string, string>): Promise<void>;
+}
+
+export async function buildServer({ logger = false, serviceChecks, calls, whatsapp }: ServerOptions = {}) {
   const app = Fastify({ logger });
 
   await app.register(formbody); // Twilio webhooks post form-encoded bodies
@@ -52,8 +61,30 @@ export async function buildServer({ logger = false, serviceChecks, calls }: Serv
   }
 
   if (calls) registerCallRoutes(app, calls);
+  if (whatsapp) registerWhatsAppRoutes(app, whatsapp);
 
   return app;
+}
+
+// specs/10-whatsapp.md
+function registerWhatsAppRoutes(app: FastifyInstance, opts: WhatsAppRouteOptions) {
+  const signed = (path: string, params: Record<string, string>, signature: unknown) =>
+    isValidTwilioRequest(opts.authToken, typeof signature === "string" ? signature : undefined, publicUrl(opts.publicVoiceUrl, path), params);
+
+  app.post<{ Body: Record<string, string> }>("/twilio/whatsapp", async (request, reply) => {
+    const params = request.body ?? {};
+    if (!signed("/twilio/whatsapp", params, request.headers["x-twilio-signature"])) return reply.code(403).send();
+    // Answer Twilio at once; the AI replies through the REST API when it's ready.
+    void opts.handle(params).catch(() => request.log.warn("whatsapp: handler failed"));
+    return reply.type("text/xml").send("<Response/>");
+  });
+
+  app.post<{ Body: Record<string, string> }>("/twilio/message-status", async (request, reply) => {
+    const params = request.body ?? {};
+    if (!signed("/twilio/message-status", params, request.headers["x-twilio-signature"])) return reply.code(403).send();
+    await opts.applyStatus(params);
+    return reply.code(204).send();
+  });
 }
 
 // specs/05-voice-call.md

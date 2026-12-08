@@ -5,6 +5,7 @@ import {
   paidAtFromDate,
   parseManualPayment,
   parseTenantForm,
+  sendWhatsApp,
   type ManualPaymentErrors,
   type TenantFieldErrors,
 } from "@kiraya/shared";
@@ -12,6 +13,8 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { requireLandlord } from "@/lib/auth.ts";
+import { getEnv } from "@/lib/env.ts";
+import { loadReminder } from "@/lib/reminder.ts";
 
 export type TenantFormState = {
   errors?: TenantFieldErrors;
@@ -215,4 +218,33 @@ export async function deleteTenant(id: string, confirmName: string): Promise<Act
 
   revalidatePath("/");
   redirect("/?saved=deleted");
+}
+
+/** Sends this month's WhatsApp reminder now (specs/10-whatsapp.md). The text is rebuilt here, never taken from the browser. */
+export async function sendReminder(tenantId: string): Promise<ActionResult> {
+  const { supabase } = await requireLandlord();
+  if (!uuid.safeParse(tenantId).success) return { ok: false, error: "Tenant not found" };
+
+  const reminder = await loadReminder(supabase, tenantId);
+  if (!reminder.ok) return { ok: false, error: reminder.reason };
+
+  const env = getEnv();
+  const sent = await sendWhatsApp(
+    { accountSid: env.TWILIO_ACCOUNT_SID, authToken: env.TWILIO_AUTH_TOKEN, from: env.TWILIO_WHATSAPP_FROM },
+    { to: reminder.phone, body: reminder.text, statusCallback: new URL("/twilio/message-status", env.PUBLIC_VOICE_URL).toString() },
+  );
+  await supabase.from("interactions").insert({
+    tenant_id: tenantId,
+    channel: "whatsapp",
+    direction: "outbound",
+    status: sent.ok ? "queued" : "failed",
+    body: reminder.text,
+    twilio_sid: sent.ok ? sent.sid : null,
+    summary: sent.ok ? null : sent.reason,
+    language: reminder.language,
+    started_at: new Date().toISOString(),
+  });
+
+  revalidatePath(`/tenants/${tenantId}`);
+  return sent.ok ? { ok: true } : { ok: false, error: sent.reason };
 }
