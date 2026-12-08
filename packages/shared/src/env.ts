@@ -36,6 +36,9 @@ export const dashboardEnvSchema = z.object({
   NEXT_PUBLIC_SUPABASE_URL: z.url(),
   NEXT_PUBLIC_SUPABASE_ANON_KEY: z.string().min(1),
   DASHBOARD_URL: z.url().default("http://localhost:3000"), // links in password-reset emails
+  // Server-only: the dashboard streams call recordings from Twilio (specs/09-call-records.md).
+  TWILIO_ACCOUNT_SID: voiceEnvSchema.shape.TWILIO_ACCOUNT_SID,
+  TWILIO_AUTH_TOKEN: voiceEnvSchema.shape.TWILIO_AUTH_TOKEN,
 });
 
 export type DashboardEnv = z.infer<typeof dashboardEnvSchema>;

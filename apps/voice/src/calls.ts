@@ -39,7 +39,7 @@ export type StartCallResult = { ok: true; interactionId: string; callSid: string
 export async function startCall({ db, twilio, env, now = new Date() }: StartCallDeps, tenantId: string): Promise<StartCallResult> {
   const { data: tenant, error } = await db
     .from("tenants")
-    .select("id, phone, archived_at, opted_out_at")
+    .select("id, phone, language, archived_at, opted_out_at")
     .eq("id", tenantId)
     .maybeSingle();
   if (error) return { ok: false, reason: "Couldn't load the tenant." };
@@ -64,7 +64,7 @@ export async function startCall({ db, twilio, env, now = new Date() }: StartCall
 
   const { data: interaction, error: insertError } = await db
     .from("interactions")
-    .insert({ tenant_id: tenantId, rent_cycle_id: cycle?.id ?? null, channel: "call", direction: "outbound", status: "queued", language: "en" })
+    .insert({ tenant_id: tenantId, rent_cycle_id: cycle?.id ?? null, channel: "call", direction: "outbound", status: "queued", language: tenant!.language })
     .select("id")
     .single();
   if (insertError || !interaction) return { ok: false, reason: "Couldn't create the call record." };
@@ -78,6 +78,7 @@ export async function startCall({ db, twilio, env, now = new Date() }: StartCall
       url: twimlUrl(env.PUBLIC_VOICE_URL, interaction.id),
       statusCallback: publicUrl(env.PUBLIC_VOICE_URL, "/twilio/call-status"),
       statusCallbackEvent: ["initiated", "ringing", "answered", "completed"],
+      record: true, // played back through the dashboard (specs/09-call-records.md)
     });
     await db.from("interactions").update({ twilio_sid: call.sid }).eq("id", interaction.id);
     return { ok: true, interactionId: interaction.id, callSid: call.sid };

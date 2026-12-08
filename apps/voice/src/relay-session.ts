@@ -25,11 +25,19 @@ export type RelayInbound =
 /** Messages we send Twilio. */
 export type RelayOutbound = { type: "text"; token: string; last: boolean; lang?: ReplyLang } | { type: "end"; handoffData?: string };
 
+/** One line of the saved transcript (specs/09-call-records.md). */
+export interface TranscriptEntry {
+  role: "tenant" | "agent" | "tool";
+  text: string;
+  lang?: ReplyLang;
+  at: string;
+}
+
 export interface CallStore {
   /** Marks a queued call as in progress if it matches this Twilio call. False if it doesn't. */
   claim(interactionId: string, callSid: string): Promise<boolean>;
   /** Records that the conversation ended, the language it was in, and the tenant's new saved language if it changed. */
-  finish(interactionId: string, language?: { call: TenantLanguage | null; tenant: TenantLanguage | null }): Promise<void>;
+  finish(interactionId: string, language?: { call: TenantLanguage | null; tenant: TenantLanguage | null }, transcript?: TranscriptEntry[]): Promise<void>;
 }
 
 export interface RelaySessionDeps {
@@ -40,7 +48,10 @@ export interface RelaySessionDeps {
   log: (msg: string) => void;
   maxCallMs?: number;
   /** This call's system prompt (tenant facts), opening language, the tenant's saved language and tools, loaded after setup. Phase 5 prompt in English if omitted or it fails. */
-  callPrompt?: (interactionId: string) => Promise<{ system: string; lang: ReplyLang; language: TenantLanguage; tools?: ToolKit } | null>;
+  callPrompt?: (interactionId: string) => Promise<{ system: string; lang: ReplyLang; language: TenantLanguage; greeting?: string; tools?: ToolKit } | null>;
+  /** Writes the call summary after the call; best-effort (specs/09-call-records.md). */
+  summarize?: (interactionId: string, transcript: TranscriptEntry[]) => Promise<void>;
+  now?: () => Date;
   fillerAfterMs?: number;
   replyTimeoutMs?: number;
   /** Set for unsigned connections: setup must also pass this check (a live call we placed). */
@@ -58,6 +69,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export class RelaySession {
   readonly history: History = [];
+  readonly transcript: TranscriptEntry[] = [];
   private interactionId: string | undefined;
   private current: InFlight | undefined;
   private timer: ReturnType<typeof setTimeout> | undefined;
@@ -97,7 +109,11 @@ export class RelaySession {
     if (!this.interactionId) return;
     const outcome = this.savedLanguage ? languageOutcome(this.savedLanguage, this.heard) : undefined;
     if (outcome?.tenant) this.deps.log(`relay: interaction ${this.interactionId}: tenant's language saved as ${outcome.tenant} (was ${this.savedLanguage})`);
-    await this.deps.store.finish(this.interactionId, outcome);
+    await this.deps.store.finish(this.interactionId, outcome, this.transcript);
+    // Only worth summarising if the tenant said something.
+    if (this.deps.summarize && this.transcript.some((t) => t.role === "tenant")) {
+      await this.deps.summarize(this.interactionId, this.transcript).catch(() => this.deps.log(`relay: summary failed for interaction ${this.interactionId}`));
+    }
   }
 
   /** Resolves when the reply in progress (if any) has finished. For tests. */
@@ -145,7 +161,10 @@ export class RelaySession {
     this.interactionId = interactionId;
     try {
       const prompt = await this.deps.callPrompt?.(interactionId!);
-      if (prompt) ({ system: this.system, lang: this.lang, language: this.savedLanguage, tools: this.tools } = prompt);
+      if (prompt) {
+        ({ system: this.system, lang: this.lang, language: this.savedLanguage, tools: this.tools } = prompt);
+        if (prompt.greeting) this.note("agent", prompt.greeting, this.lang);
+      }
     } catch {
       this.deps.log(`relay: couldn't load tenant context for interaction ${interactionId}; using the basic prompt`);
     }
@@ -163,6 +182,7 @@ export class RelaySession {
     if (!said) return;
     this.follow(lang, said);
     this.history.push({ role: "user", content: said });
+    this.note("tenant", said, lang?.startsWith("hi") ? "hi-IN" : lang?.startsWith("en") ? "en-IN" : undefined);
     this.startReply();
   }
 
@@ -174,9 +194,14 @@ export class RelaySession {
     }
     // The reply had finished generating but was still being spoken: keep only what was heard.
     const last = this.history.at(-1);
+    const lastSaid = this.transcript.at(-1);
     if (last?.role === "assistant") {
       if (heard.trim()) last.content = heard.trim();
       else this.history.pop();
+      if (lastSaid?.role === "agent") {
+        if (heard.trim()) lastSaid.text = heard.trim();
+        else this.transcript.pop();
+      }
     }
   }
 
@@ -194,7 +219,9 @@ export class RelaySession {
     const lines = SPOKEN_LINES[lang];
     // The first token of each reply says which voice speaks it.
     let tagged = false;
+    let spoken = ""; // everything sent for this reply, for the transcript
     const say = (token: string, last: boolean) => {
+      spoken += token;
       this.deps.send({ type: "text", token, last, ...(tagged ? {} : { lang }) });
       tagged = true;
     };
@@ -250,6 +277,8 @@ export class RelaySession {
       }
 
       if (said.trim()) this.history.push({ role: "assistant", content: said.trim() });
+      const heardText = (result.outcome === "aborted" ? (inFlight.heard ?? spoken) : spoken).trim();
+      if (heardText) this.note("agent", heardText, lang);
       if (result.end && !this.closed) this.endAfterGoodbye(result.text.trim() || lines.goodbye);
       if (this.current === inFlight) this.current = undefined;
     })();
@@ -267,6 +296,7 @@ export class RelaySession {
         }
         this.toolCalls++;
         const out = await tools.run(name, args);
+        if (out.note) this.note("tool", out.note);
         this.deps.log(`relay: tool ${name} for interaction ${this.interactionId}: ${"error" in out.response ? "refused" : "ok"}`);
         return out;
       },
@@ -304,5 +334,9 @@ export class RelaySession {
     const last = history.at(-1);
     if (this.system && last?.role === "user") history[history.length - 1] = { role: "user", content: `${last.content}\n${REPLY_NOTE[lang]}` };
     return history;
+  }
+
+  private note(role: TranscriptEntry["role"], text: string, lang?: ReplyLang) {
+    this.transcript.push({ role, text, ...(lang ? { lang } : {}), at: (this.deps.now?.() ?? new Date()).toISOString() });
   }
 }

@@ -6,6 +6,7 @@ import { createUnsignedCallVerifier } from "./call-verify.ts";
 import { createServiceClient } from "./db.ts";
 import { buildServiceChecks } from "./health.ts";
 import { buildServer } from "./server.ts";
+import { summarizeCall } from "./summary.ts";
 import { createToolKit } from "./tools.ts";
 import { createTwilioClient } from "./twilio.ts";
 
@@ -21,6 +22,7 @@ try {
 }
 
 const db = createServiceClient(env);
+const store = createCallStore(db);
 
 const app = await buildServer({
   logger: { level: env.NODE_ENV === "production" ? "info" : "debug" },
@@ -29,8 +31,12 @@ const app = await buildServer({
     authToken: env.TWILIO_AUTH_TOKEN,
     publicVoiceUrl: env.PUBLIC_VOICE_URL,
     reply: createReplyFn({ apiKey: env.GEMINI_API_KEY, model: env.GEMINI_MODEL, log: (msg) => app.log.warn(msg) }),
-    store: createCallStore(db),
+    store,
     callContext: (interactionId) => loadCallContext(db, interactionId),
+    summarize: async (interactionId, transcript) => {
+      const summary = await summarizeCall({ apiKey: env.GEMINI_API_KEY, model: env.GEMINI_MODEL }, transcript);
+      if (summary) await store.saveSummary(interactionId, summary);
+    },
     callTools: (interactionId, ctx) => createToolKit(db, { tenantId: ctx.tenantId, cycleId: ctx.current?.cycleId ?? null, interactionId }),
     verifyUnsignedCall: createUnsignedCallVerifier({ db, twilio: createTwilioClient(env), accountSid: env.TWILIO_ACCOUNT_SID }),
   },

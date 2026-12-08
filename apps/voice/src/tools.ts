@@ -94,8 +94,8 @@ export function cleanText(value: unknown): string | null {
   return text.length >= 5 ? text : null;
 }
 
-const notSaved = (reason: string): ToolResult => ({ response: { error: `Not saved: ${reason}` } });
-const failed: ToolResult = { response: { error: "Not saved: something went wrong. Say the landlord will follow up." } };
+const notSaved = (reason: string): ToolResult => ({ response: { error: `Not saved: ${reason}` }, note: `Not saved: ${reason.split(". ")[0]!.replace(/\.$/, "")}` });
+const failed: ToolResult = { response: { error: "Not saved: something went wrong. Say the landlord will follow up." }, note: "Not saved: something went wrong" };
 
 export function createToolKit(db: Db, scope: ToolScope, now: () => Date = () => new Date()): ToolKit {
   const addIssue = async (kind: "payment_claim" | (typeof ISSUE_KINDS)[number], description: string, withCycle: boolean) => {
@@ -130,7 +130,8 @@ export function createToolKit(db: Db, scope: ToolScope, now: () => Date = () => 
         promised_date: date,
       });
       if (insert.error) return failed;
-      return { response: { result: `Saved: ${formatINR(amount)} by ${spokenDate.format(utc(date))}. Repeat this to the tenant.` } };
+      const saved = `${formatINR(amount)} by ${spokenDate.format(utc(date))}`;
+      return { response: { result: `Saved: ${saved}. Repeat this to the tenant.` }, note: `Promise saved: ${saved}` };
     },
 
     async mark_payment_claimed(args) {
@@ -141,7 +142,10 @@ export function createToolKit(db: Db, scope: ToolScope, now: () => Date = () => 
       const method = typeof args.method === "string" && args.method in METHODS ? METHODS[args.method as keyof typeof METHODS] : null;
       const description = `Said on a call they paid ${amount ? formatINR(amount) : "the rent"}${method ? ` by ${method}` : ""}${paidOn ? ` on ${spokenDate.format(utc(paidOn))}` : ""}.`;
       if (!(await addIssue("payment_claim", description, true))) return failed;
-      return { response: { result: "Saved for the landlord to check. Tell the tenant the landlord will check and confirm. Do not say the rent is paid." } };
+      return {
+        response: { result: "Saved for the landlord to check. Tell the tenant the landlord will check and confirm. Do not say the rent is paid." },
+        note: `Payment claim saved: ${description}`,
+      };
     },
 
     async log_issue(args) {
@@ -151,7 +155,7 @@ export function createToolKit(db: Db, scope: ToolScope, now: () => Date = () => 
       if (!description) return notSaved("add a short description of what the tenant said.");
       // Only a dispute about the rent ties to this month (and puts it on Needs check).
       if (!(await addIssue(kind, description, kind === "dispute"))) return failed;
-      return { response: { result: "Saved. Tell the tenant you will pass it to the landlord." } };
+      return { response: { result: "Saved. Tell the tenant you will pass it to the landlord." }, note: `Issue saved (${kind}): ${description}` };
     },
 
     async end_call(args) {
@@ -163,7 +167,11 @@ export function createToolKit(db: Db, scope: ToolScope, now: () => Date = () => 
       } else if (reason === "wrong_number") {
         await addIssue("other", "Answered by someone who says this is a wrong number.", false);
       }
-      return { response: { result: "Call ending. Now say a short, warm goodbye." }, end: true };
+      return {
+        response: { result: "Call ending. Now say a short, warm goodbye." },
+        end: true,
+        note: reason === "asked_to_stop" ? "Call ended: asked not to be called; contact paused" : `Call ended (${reason.replace("_", " ")})`,
+      };
     },
   };
 

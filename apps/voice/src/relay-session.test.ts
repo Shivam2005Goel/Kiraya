@@ -196,7 +196,7 @@ describe("RelaySession", () => {
     await session.receive(setup());
     await session.receive(prompt("Bye"));
     await session.closeSession();
-    expect(finish).toHaveBeenCalledWith(ID, undefined);
+    expect(finish).toHaveBeenCalledWith(ID, undefined, expect.any(Array));
     vi.advanceTimersByTime(120_000);
     expect(sent.some((m) => m.type === "end")).toBe(false);
   });
@@ -289,7 +289,7 @@ describe("RelaySession", () => {
       expect(session.history[0]).toEqual({ role: "user", content: "हाँ जी" }); // the note isn't stored
 
       await session.closeSession();
-      expect(finish).toHaveBeenCalledWith(ID, { call: "en", tenant: "en" });
+      expect(finish).toHaveBeenCalledWith(ID, { call: "en", tenant: "en" }, expect.any(Array));
     });
 
     it("speaks fixed lines in the reply language", async () => {
@@ -298,6 +298,67 @@ describe("RelaySession", () => {
       await session.receive(say("क्या?", "hi"));
       await session.idle();
       expect(sent.at(-1)).toEqual({ type: "text", token: SPOKEN_LINES["hi-IN"].fallback, last: true, lang: "hi-IN" });
+    });
+  });
+
+  describe("transcript (phase 9)", () => {
+    const AT = new Date("2026-12-08T06:00:00Z");
+    it("records greeting, tenant, tool results and what the tenant heard, then saves it and asks for a summary", async () => {
+      const summarize = vi.fn(async () => {});
+      const run = vi.fn(async () => ({ response: { result: "Saved" }, note: "Promise saved: ₹7,000 by Friday, 11 December" }));
+      const reply: ReplyFn = async (_h, _s, onToken, _sys, tools) => {
+        onToken("अच्छा। ");
+        await tools!.run("record_promise", {});
+        onToken("ठीक है, note कर लिया।");
+        return { outcome: "ok", text: "अच्छा। ठीक है, note कर लिया।", turns: [], finalText: "ठीक है, note कर लिया।" };
+      };
+      const sent: RelayOutbound[] = [];
+      const finish = vi.fn(async () => {});
+      const session = new RelaySession({
+        reply,
+        store: { claim: async () => true, finish },
+        send: (m) => sent.push(m),
+        close: () => {},
+        log: () => {},
+        now: () => AT,
+        summarize,
+        callPrompt: async () => ({ system: "S", lang: "hi-IN", language: "hi", greeting: "हेलो, क्या मेरी बात रवि जी से हो रही है?", tools: { declarations: [], run } }),
+      });
+      await session.receive(setup());
+      await session.receive(JSON.stringify({ type: "prompt", voicePrompt: "Friday तक दे दूंगा", last: true, lang: "hi" }));
+      await session.idle();
+      await session.closeSession();
+
+      const at = AT.toISOString();
+      const transcript = [
+        { role: "agent", text: "हेलो, क्या मेरी बात रवि जी से हो रही है?", lang: "hi-IN", at },
+        { role: "tenant", text: "Friday तक दे दूंगा", lang: "hi-IN", at },
+        { role: "tool", text: "Promise saved: ₹7,000 by Friday, 11 December", at },
+        { role: "agent", text: "अच्छा। ठीक है, note कर लिया।", lang: "hi-IN", at },
+      ];
+      expect(session.transcript).toEqual(transcript);
+      expect(finish).toHaveBeenCalledWith(ID, { call: "hi", tenant: null }, transcript);
+      expect(summarize).toHaveBeenCalledWith(ID, transcript);
+    });
+
+    it("keeps only what was heard after an interrupt, and skips the summary if the tenant said nothing", async () => {
+      const summarize = vi.fn(async () => {});
+      const { session } = makeSession(scriptedReply([{ tokens: ["Your rent ", "is ₹7,000."] }]));
+      Object.assign((session as unknown as { deps: object }).deps, { summarize });
+      await session.receive(setup());
+      await session.receive(prompt("Hi"));
+      await session.idle();
+      await session.receive(interrupt("Your rent"));
+      expect(session.transcript.map((t) => [t.role, t.text])).toEqual([
+        ["tenant", "Hi"],
+        ["agent", "Your rent"],
+      ]);
+
+      const quiet = makeSession(scriptedReply([]));
+      Object.assign((quiet.session as unknown as { deps: object }).deps, { summarize });
+      await quiet.session.receive(setup());
+      await quiet.session.closeSession();
+      expect(summarize).not.toHaveBeenCalled();
     });
   });
 });

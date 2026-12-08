@@ -5,7 +5,7 @@ import type { ReplyFn, ToolKit } from "./agent.ts";
 import { buildGreeting, buildSystemPrompt, openingLang, type CallContext } from "./call-context.ts";
 import type { UnsignedCallVerifier } from "./call-verify.ts";
 import { runServiceChecks, type ServiceCheck } from "./health.ts";
-import { RelaySession, type CallStore } from "./relay-session.ts";
+import { RelaySession, type CallStore, type RelaySessionDeps } from "./relay-session.ts";
 import { WELCOME_GREETING_EN, type ReplyLang } from "./relay-config.ts";
 import { buildRelayTwiml, HANGUP_TWIML, isValidTwilioRequest, publicUrl } from "./twilio.ts";
 
@@ -25,6 +25,8 @@ export interface CallRoutesOptions {
   maxCallMs?: number;
   /** Tenant facts for the greeting and the prompt (specs/06-tenant-context.md). Phase 5 wording if omitted. */
   callContext?: (interactionId: string) => Promise<CallContext | null>;
+  /** Writes a call's summary after it ends (phase 9). */
+  summarize?: RelaySessionDeps["summarize"];
   /** The agent's tools for this call (phase 7). No tools if omitted. */
   callTools?: (interactionId: string, ctx: CallContext) => ToolKit;
 }
@@ -139,10 +141,11 @@ function registerCallRoutes(app: FastifyInstance, opts: CallRoutesOptions) {
         close: () => socket.close(1008, "unknown call"),
         log: (msg) => request.log.info(msg),
         maxCallMs: opts.maxCallMs,
+        summarize: opts.summarize,
         callPrompt: async (id) => {
           const ctx = await opts.callContext?.(id);
           return ctx
-            ? { system: buildSystemPrompt(ctx), lang: openingLang(ctx), language: ctx.language, tools: opts.callTools?.(id, ctx) }
+            ? { system: buildSystemPrompt(ctx), lang: openingLang(ctx), language: ctx.language, greeting: buildGreeting(ctx), tools: opts.callTools?.(id, ctx) }
             : null;
         },
         // Unsigned connection: setup must match a live call we placed (checked with Twilio's API).

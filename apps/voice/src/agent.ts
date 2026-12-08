@@ -31,6 +31,8 @@ export interface ToolResult {
   response: Record<string, unknown>;
   /** The call should end once the goodbye has been spoken. */
   end?: boolean;
+  /** What happened, for the landlord's transcript ("Promise saved: ₹7,000 by Friday, 11 December"). */
+  note?: string;
 }
 export interface ToolKit {
   declarations: object[];

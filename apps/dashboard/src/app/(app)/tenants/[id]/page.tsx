@@ -7,6 +7,7 @@ import { StatusBadge } from "@/components/status-badge";
 import { buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { requireLandlord } from "@/lib/auth.ts";
+import { CallsList } from "./calls-list";
 import { IssuesList } from "./issues-list";
 import { PaymentDrawer } from "./payment-drawer";
 import { PaymentsList } from "./payments-list";
@@ -19,7 +20,7 @@ export default async function TenantPage({ params }: { params: Promise<{ id: str
   if (!z.uuid().safeParse(id).success) notFound();
 
   const { supabase } = await requireLandlord();
-  const [{ data: t }, { data: allCycles }, { data: paymentRows }, { data: promises }, { data: issues }] = await Promise.all([
+  const [{ data: t }, { data: allCycles }, { data: paymentRows }, { data: promises }, { data: issues }, { data: calls }] = await Promise.all([
     supabase.from("tenants").select("*").eq("id", id).maybeSingle(),
     supabase
       .from("rent_cycles")
@@ -39,6 +40,13 @@ export default async function TenantPage({ params }: { params: Promise<{ id: str
       .eq("tenant_id", id)
       .eq("status", "open")
       .order("created_at", { ascending: false }),
+    supabase
+      .from("interactions")
+      .select("id, status, created_at, started_at, ended_at, language, summary, promises(amount_paise, promised_date, status), issues(kind, description)")
+      .eq("tenant_id", id)
+      .eq("channel", "call")
+      .order("created_at", { ascending: false })
+      .limit(10),
   ]);
   if (!t) notFound();
 
@@ -129,6 +137,11 @@ export default async function TenantPage({ params }: { params: Promise<{ id: str
           <IssuesList tenantId={t.id} issues={issues} />
         </section>
       ) : null}
+
+      <section className="space-y-2">
+        <h2 className="font-medium">Calls</h2>
+        <CallsList tenantId={t.id} calls={calls ?? []} />
+      </section>
 
       <section className="space-y-2">
         <h2 className="font-medium">Payments</h2>

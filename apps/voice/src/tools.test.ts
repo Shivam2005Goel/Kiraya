@@ -102,7 +102,7 @@ describe("tools", () => {
   it("end_call ends; asked_to_stop pauses contact and logs why", async () => {
     const { db, writes } = fakeDb();
     const kit = createToolKit(db, SCOPE, NOW);
-    expect(await kit.run("end_call", { reason: "done" })).toEqual({ response: { result: "Call ending. Now say a short, warm goodbye." }, end: true });
+    expect(await kit.run("end_call", { reason: "done" })).toEqual({ response: { result: "Call ending. Now say a short, warm goodbye." }, end: true, note: "Call ended (done)" });
     expect(writes).toEqual([]);
     await kit.run("end_call", { reason: "asked_to_stop" });
     expect(writes[0]).toMatchObject({ table: "tenants", op: "update", row: { opted_out_at: NOW().toISOString() }, filters: [["eq", "id", "t1"], ["is", "opted_out_at", null]] });
