@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { buildCallContext, buildGreeting, buildSystemPrompt, cleanName, type ContextRows } from "./call-context.ts";
+import { buildCalendar, buildCallContext, buildGreeting, buildSystemPrompt, cleanName, type ContextRows } from "./call-context.ts";
 
 const NOW = new Date("2026-12-08T06:00:00Z"); // 8 Dec 2026, 11:30 AM IST
 const cycle = (period: string, due: number, paid: number, status: ContextRows["cycles"][number]["status"]) => ({
+  id: `c-${period}`,
   period,
   due_date: `${period.slice(0, 8)}10`,
   amount_due_paise: due,
@@ -10,7 +11,7 @@ const cycle = (period: string, due: number, paid: number, status: ContextRows["c
   status,
 });
 const rows = (over: Partial<ContextRows> = {}): ContextRows => ({
-  tenant: { name: "Ravi Kumar", unit: "Flat 2B", language: "hinglish" },
+  tenant: { id: "t1", name: "Ravi Kumar", unit: "Flat 2B", language: "hinglish" },
   landlordName: "Rajesh Sharma",
   cycles: [cycle("2026-12-01", 1200000, 500000, "partly_paid")],
   openPromise: null,
@@ -29,11 +30,21 @@ describe("cleanName", () => {
   });
 });
 
+describe("buildCalendar", () => {
+  it("lists the next 14 days with weekdays, across a month end", () => {
+    const cal = buildCalendar("2026-12-25").split(", ");
+    expect(cal).toHaveLength(14);
+    expect(cal[0]).toBe("Sat 26 Dec = 2026-12-26");
+    expect(cal[6]).toBe("Fri 1 Jan = 2027-01-01");
+  });
+});
+
 describe("buildCallContext", () => {
   it("works out this month's balance, due date and status", () => {
     const ctx = buildCallContext(rows(), NOW);
-    expect(ctx).toMatchObject({ tenantName: "Ravi", landlordName: "Sharma", unit: "Flat 2B", today: "8 December 2026", earlierUnpaid: null });
+    expect(ctx).toMatchObject({ tenantName: "Ravi", landlordName: "Sharma", unit: "Flat 2B", today: "Tuesday 8 December 2026", todayIso: "2026-12-08", tenantId: "t1", earlierUnpaid: null });
     expect(ctx.current).toEqual({
+      cycleId: "c-2026-12-01",
       month: "December 2026",
       dueDate: "10 December",
       amountDue: "₹12,000",
@@ -70,8 +81,8 @@ describe("buildCallContext", () => {
 describe("greeting and prompt", () => {
   it("asks for the tenant by name in their language", () => {
     expect(buildGreeting(buildCallContext(rows(), NOW))).toBe("Hello, kya meri baat Ravi ji se ho rahi hai?");
-    expect(buildGreeting(buildCallContext(rows({ tenant: { name: "Ravi", unit: "1", language: "en" } }), NOW))).toBe("Hello, am I speaking with Ravi ji?");
-    expect(buildGreeting(buildCallContext(rows({ tenant: { name: "123", unit: "1", language: "en" } }), NOW))).not.toContain("ji?");
+    expect(buildGreeting(buildCallContext(rows({ tenant: { id: "t1", name: "Ravi", unit: "1", language: "en" } }), NOW))).toBe("Hello, am I speaking with Ravi ji?");
+    expect(buildGreeting(buildCallContext(rows({ tenant: { id: "t1", name: "123", unit: "1", language: "en" } }), NOW))).not.toContain("ji?");
   });
 
   it("puts exactly the worked-out facts, the identity rule and the AI disclosure in the prompt", () => {
@@ -84,6 +95,9 @@ describe("greeting and prompt", () => {
     expect(p).toContain("Sharma ji ki AI assistant");
     expect(p).toContain('You already said: "Hello, kya meri baat Ravi ji se ho rahi hai?"');
     expect(p).not.toContain("Kumar");
+    expect(p).toContain("Today is Tuesday 8 December 2026 (2026-12-08).");
+    expect(p).toContain("call record_promise");
+    expect(p).toContain("Never say the rent is paid.");
   });
 
   it("doesn't ask a tenant who has paid for money, and admits missing details", () => {

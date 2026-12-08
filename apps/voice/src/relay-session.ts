@@ -1,5 +1,5 @@
-import type { History, ReplyFn } from "./agent.ts";
-import { FILLER_AFTER_MS, MAX_CALL_MS, REPLY_TIMEOUT_MS, SPOKEN_LINES, type SpokenLines } from "./relay-config.ts";
+import type { History, ReplyFn, ToolKit } from "./agent.ts";
+import { END_DELAY_MS, FILLER_AFTER_MS, MAX_CALL_MS, MAX_TOOL_CALLS, REPLY_TIMEOUT_MS, SPOKEN_LINES, type SpokenLines } from "./relay-config.ts";
 
 // One Conversation Relay WebSocket = one call. specs/05-voice-call.md
 
@@ -29,7 +29,7 @@ export interface RelaySessionDeps {
   log: (msg: string) => void;
   maxCallMs?: number;
   /** This call's system prompt (tenant facts) and spoken lines, loaded after setup. Phase 5 prompt and English lines if omitted or it fails. */
-  callPrompt?: (interactionId: string) => Promise<{ system: string; lines: SpokenLines } | null>;
+  callPrompt?: (interactionId: string) => Promise<{ system: string; lines: SpokenLines; tools?: ToolKit } | null>;
   fillerAfterMs?: number;
   replyTimeoutMs?: number;
   /** Set for unsigned connections: setup must also pass this check (a live call we placed). */
@@ -55,6 +55,10 @@ export class RelaySession {
   private system: string | undefined;
   private lines: SpokenLines = SPOKEN_LINES.en;
   private fillers = 0;
+  private tools: ToolKit | undefined;
+  private toolCalls = 0;
+  private ending = false;
+  private endTimer: ReturnType<typeof setTimeout> | undefined;
 
   constructor(private readonly deps: RelaySessionDeps) {}
 
@@ -71,6 +75,7 @@ export class RelaySession {
     if (this.closed) return;
     this.closed = true;
     clearTimeout(this.timer);
+    clearTimeout(this.endTimer);
     const inFlight = this.current;
     inFlight?.controller.abort();
     await inFlight?.done;
@@ -122,7 +127,7 @@ export class RelaySession {
     this.interactionId = interactionId;
     try {
       const prompt = await this.deps.callPrompt?.(interactionId!);
-      if (prompt) ({ system: this.system, lines: this.lines } = prompt);
+      if (prompt) ({ system: this.system, lines: this.lines, tools: this.tools } = prompt);
     } catch {
       this.deps.log(`relay: couldn't load tenant context for interaction ${interactionId}; using the basic prompt`);
     }
@@ -134,6 +139,7 @@ export class RelaySession {
   }
 
   private async prompt(text: string) {
+    if (this.ending) return; // goodbye said; the call is about to end
     await this.stopReply();
     const said = text.trim();
     if (!said) return;
@@ -169,6 +175,7 @@ export class RelaySession {
     let started = false;
     let filler = "";
     let timedOut = false;
+    let toolRan = false;
     // Gemini can be slow to start: say a short filler instead of going silent, and give up if it's stuck.
     const fillerTimer = setTimeout(() => {
       if (started || controller.signal.aborted) return;
@@ -176,7 +183,7 @@ export class RelaySession {
       this.deps.send({ type: "text", token: filler, last: false });
     }, this.deps.fillerAfterMs ?? FILLER_AFTER_MS);
     const timeout = setTimeout(() => {
-      if (started) return;
+      if (started || toolRan) return; // once a tool has saved something, let the reply finish
       timedOut = true;
       controller.abort();
     }, this.deps.replyTimeoutMs ?? REPLY_TIMEOUT_MS);
@@ -190,27 +197,64 @@ export class RelaySession {
           this.deps.send({ type: "text", token, last: false });
         },
         this.system,
+        this.tools && this.limitedTools(this.tools, () => (toolRan = true)),
       );
       clearTimeout(fillerTimer);
       clearTimeout(timeout);
 
-      let said = filler + result.text;
+      // Tool turns stay in history even if the reply was cut short: what they saved is real.
+      if (result.turns) this.history.push(...result.turns);
+      const toolsUsed = !!result.turns;
+      let said = (toolsUsed ? "" : filler) + (result.finalText ?? result.text);
       if (timedOut) {
         this.deps.send({ type: "text", token: lines.slow, last: true });
         said = filler + lines.slow;
       } else if (result.outcome === "aborted") {
-        said = inFlight.heard ?? said;
+        // After a tool round we can't tell which part was heard; drop the tail, the agent can repeat it.
+        said = toolsUsed ? "" : (inFlight.heard ?? said);
       } else if (result.outcome === "failed") {
         const line = (said.trim() ? " " : "") + lines.fallback;
         this.deps.send({ type: "text", token: line, last: true });
         said += line;
+      } else if (result.end && !result.text.trim()) {
+        this.deps.send({ type: "text", token: lines.goodbye, last: true });
+        said = lines.goodbye;
       } else {
         this.deps.send({ type: "text", token: "", last: true });
       }
 
       if (said.trim()) this.history.push({ role: "assistant", content: said.trim() });
+      if (result.end && !this.closed) this.endAfterGoodbye(result.text.trim() || lines.goodbye);
       if (this.current === inFlight) this.current = undefined;
     })();
     this.current = inFlight;
+  }
+
+  /** Caps tool calls per call and marks the reply as having saved something. */
+  private limitedTools(tools: ToolKit, onRun: () => void): ToolKit {
+    return {
+      declarations: tools.declarations,
+      run: async (name, args) => {
+        onRun();
+        if (name !== "end_call" && this.toolCalls >= MAX_TOOL_CALLS) {
+          return { response: { error: "Not saved: limit reached for this call. Say the landlord will follow up." } };
+        }
+        this.toolCalls++;
+        const out = await tools.run(name, args);
+        this.deps.log(`relay: tool ${name} for interaction ${this.interactionId}: ${"error" in out.response ? "refused" : "ok"}`);
+        return out;
+      },
+    };
+  }
+
+  /** Twilio doesn't say when speech finishes, so wait roughly as long as the goodbye takes to say. */
+  private endAfterGoodbye(goodbye: string) {
+    this.ending = true;
+    const wait = Math.min(END_DELAY_MS.max, END_DELAY_MS.base + END_DELAY_MS.perChar * goodbye.length);
+    this.endTimer = setTimeout(() => {
+      if (this.closed) return;
+      this.deps.log(`relay: interaction ${this.interactionId} ended by the agent`);
+      this.deps.send({ type: "end", handoffData: JSON.stringify({ reason: "agent_ended" }) });
+    }, wait);
   }
 }

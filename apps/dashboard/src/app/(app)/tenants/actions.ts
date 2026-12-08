@@ -86,6 +86,25 @@ export async function setContactPaused(id: string, paused: boolean): Promise<Act
   return { ok: true };
 }
 
+/** Marks an issue (repair, complaint, payment claim, dispute) as resolved. A resolved claim or dispute takes the month off Needs check. */
+export async function resolveIssue(tenantId: string, issueId: string): Promise<ActionResult> {
+  const { supabase } = await requireLandlord();
+  if (!uuid.safeParse(tenantId).success || !uuid.safeParse(issueId).success) return { ok: false, error: "Issue not found" };
+
+  const { data, error } = await supabase
+    .from("issues")
+    .update({ status: "resolved" })
+    .eq("id", issueId)
+    .eq("tenant_id", tenantId)
+    .select("id");
+  if (error) return { ok: false, error: "Couldn't update the issue. Try again." };
+  if (!data.length) return { ok: false, error: "Issue not found" };
+
+  revalidatePath("/");
+  revalidatePath(`/tenants/${tenantId}`);
+  return { ok: true };
+}
+
 export async function setArchived(id: string, archived: boolean): Promise<ActionResult> {
   const { supabase } = await requireLandlord();
   if (!uuid.safeParse(id).success) return { ok: false, error: "Tenant not found" };

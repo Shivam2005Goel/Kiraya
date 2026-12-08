@@ -149,7 +149,7 @@ describe("TwiML route", () => {
 
   it("greets the tenant by name, and falls back to the basic greeting if the context fails", async () => {
     const path = `/twilio/twiml?interactionId=${id}`;
-    const ctx = buildCallContext({ tenant: { name: "Ravi & Co", unit: "1", language: "hinglish" }, landlordName: null, cycles: [], openPromise: null }, new Date());
+    const ctx = buildCallContext({ tenant: { id: "t1", name: "Ravi & Co", unit: "1", language: "hinglish" }, landlordName: null, cycles: [], openPromise: null }, new Date());
     expect((await post(path, `${base}${path}`, async () => ctx)).body).toContain('welcomeGreeting="Hello, kya meri baat Ravi ji se ho rahi hai?"');
     expect((await post(path, `${base}${path}`, async () => Promise.reject(new Error("db down")))).body).toContain("AI assistant");
   });

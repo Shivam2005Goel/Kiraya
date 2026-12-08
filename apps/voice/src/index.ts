@@ -6,6 +6,7 @@ import { createUnsignedCallVerifier } from "./call-verify.ts";
 import { createServiceClient } from "./db.ts";
 import { buildServiceChecks } from "./health.ts";
 import { buildServer } from "./server.ts";
+import { createToolKit } from "./tools.ts";
 import { createTwilioClient } from "./twilio.ts";
 
 let env;
@@ -30,6 +31,7 @@ const app = await buildServer({
     reply: createReplyFn({ apiKey: env.GEMINI_API_KEY, model: env.GEMINI_MODEL, log: (msg) => app.log.warn(msg) }),
     store: createCallStore(db),
     callContext: (interactionId) => loadCallContext(db, interactionId),
+    callTools: (interactionId, ctx) => createToolKit(db, { tenantId: ctx.tenantId, cycleId: ctx.current?.cycleId ?? null, interactionId }),
     verifyUnsignedCall: createUnsignedCallVerifier({ db, twilio: createTwilioClient(env), accountSid: env.TWILIO_ACCOUNT_SID }),
   },
 });

@@ -7,6 +7,7 @@ import { StatusBadge } from "@/components/status-badge";
 import { buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { requireLandlord } from "@/lib/auth.ts";
+import { IssuesList } from "./issues-list";
 import { PaymentDrawer } from "./payment-drawer";
 import { PaymentsList } from "./payments-list";
 import { TenantActions } from "./tenant-actions";
@@ -18,7 +19,7 @@ export default async function TenantPage({ params }: { params: Promise<{ id: str
   if (!z.uuid().safeParse(id).success) notFound();
 
   const { supabase } = await requireLandlord();
-  const [{ data: t }, { data: allCycles }, { data: paymentRows }] = await Promise.all([
+  const [{ data: t }, { data: allCycles }, { data: paymentRows }, { data: promises }, { data: issues }] = await Promise.all([
     supabase.from("tenants").select("*").eq("id", id).maybeSingle(),
     supabase
       .from("rent_cycles")
@@ -31,6 +32,13 @@ export default async function TenantPage({ params }: { params: Promise<{ id: str
       .eq("tenant_id", id)
       .order("paid_at", { ascending: false })
       .limit(20),
+    supabase.from("promises").select("rent_cycle_id, amount_paise, promised_date").eq("tenant_id", id).eq("status", "open"),
+    supabase
+      .from("issues")
+      .select("id, kind, description, created_at")
+      .eq("tenant_id", id)
+      .eq("status", "open")
+      .order("created_at", { ascending: false }),
   ]);
   if (!t) notFound();
 
@@ -39,6 +47,7 @@ export default async function TenantPage({ params }: { params: Promise<{ id: str
   const cycles = allCycles ?? [];
   const current = cycles.find((c) => c.period === thisMonth);
   const history = cycles.slice(0, 12);
+  const promise = current ? promises?.find((p) => p.rent_cycle_id === current.id) : undefined;
   const openCycles = cycles
     .filter((c) => c.amount_paid_paise < c.amount_due_paise)
     .map((c) => ({ id: c.id, period: c.period, balance: c.amount_due_paise - c.amount_paid_paise }))
@@ -74,6 +83,11 @@ export default async function TenantPage({ params }: { params: Promise<{ id: str
                 {formatINR(current.amount_paid_paise)} <span className="text-muted-foreground">of {formatINR(current.amount_due_paise)} paid</span>
               </p>
               <p className="text-muted-foreground">Due {formatDate(current.due_date)}</p>
+              {promise ? (
+                <p>
+                  Promised {formatINR(promise.amount_paise)} by {formatDate(promise.promised_date)}
+                </p>
+              ) : null}
               {current.needs_check_reason ? <p>Note: {current.needs_check_reason}</p> : null}
             </>
           ) : (
@@ -108,6 +122,13 @@ export default async function TenantPage({ params }: { params: Promise<{ id: str
           Edit details
         </Link>
       </div>
+
+      {issues?.length ? (
+        <section className="space-y-2">
+          <h2 className="font-medium">Open issues</h2>
+          <IssuesList tenantId={t.id} issues={issues} />
+        </section>
+      ) : null}
 
       <section className="space-y-2">
         <h2 className="font-medium">Payments</h2>

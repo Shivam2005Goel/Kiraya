@@ -145,7 +145,7 @@ describe("RelaySession", () => {
     await session.receive(prompt("Second"));
     await session.idle();
     expect(reply.calls).toBe(2);
-    expect(session.history.map((m) => m.content)).toEqual(["First", "Let me", "Second", "Okay."]);
+    expect(session.history.map((m) => ("content" in m ? m.content : m.role))).toEqual(["First", "Let me", "Second", "Okay."]);
   });
 
   it("speaks the fallback line when the reply fails", async () => {
@@ -198,5 +198,66 @@ describe("RelaySession", () => {
     expect(finish).toHaveBeenCalledWith(ID);
     vi.advanceTimersByTime(120_000);
     expect(sent.some((m) => m.type === "end")).toBe(false);
+  });
+
+  describe("tools (phase 7)", () => {
+    const toolCall = { role: "tool_call" as const, parts: [{ functionCall: { name: "record_promise", args: { date: "2026-12-12" } } }] };
+    const toolResult = { role: "tool_result" as const, parts: [{ functionResponse: { name: "record_promise", response: { result: "Saved" } } }] };
+    const withTools = (run = vi.fn(async () => ({ response: { result: "Saved" } })), lines = SPOKEN_LINES.hinglish) =>
+      ({ load: (async () => ({ system: "S", lines, tools: { declarations: [], run } })) as RelaySessionDeps["callPrompt"], run });
+
+    it("passes a capped tool kit and keeps tool turns before the spoken read-back", async () => {
+      const { load, run } = withTools();
+      let kit: Parameters<ReplyFn>[4];
+      const reply: ReplyFn = async (_h, _s, onToken, _sys, tools) => {
+        kit = tools;
+        await tools!.run("record_promise", {});
+        onToken("Theek hai, note kar liya.");
+        return { outcome: "ok", text: "Theek hai, note kar liya.", turns: [toolCall, toolResult], finalText: "Theek hai, note kar liya." };
+      };
+      const { session } = makeSession(reply, {}, undefined, load);
+      await session.receive(setup());
+      await session.receive(prompt("12 tak de dunga"));
+      await session.idle();
+      expect(run).toHaveBeenCalledOnce();
+      expect(session.history.map((t) => t.role)).toEqual(["user", "tool_call", "tool_result", "assistant"]);
+
+      // The 9th tool call in one call is refused without running.
+      for (let i = 0; i < 7; i++) await kit!.run("log_issue", {});
+      expect(run).toHaveBeenCalledTimes(8);
+      expect((await kit!.run("log_issue", {})).response).toHaveProperty("error");
+      expect(run).toHaveBeenCalledTimes(8);
+    });
+
+    it("keeps tool turns when interrupted, dropping the unheard read-back", async () => {
+      const { load } = withTools();
+      const reply: ReplyFn = async (_h, signal) => {
+        await new Promise<void>((resolve) => signal.addEventListener("abort", () => resolve()));
+        return { outcome: "aborted", text: "Theek hai", turns: [toolCall, toolResult], finalText: "Theek hai" };
+      };
+      const { session } = makeSession(reply, {}, undefined, load);
+      await session.receive(setup());
+      await session.receive(prompt("12 tak"));
+      await session.receive(interrupt("Theek"));
+      await session.idle();
+      expect(session.history.map((t) => t.role)).toEqual(["user", "tool_call", "tool_result"]);
+    });
+
+    it("ends the call after the goodbye has had time to be spoken, and ignores later prompts", async () => {
+      vi.useFakeTimers();
+      const { load } = withTools();
+      const reply = vi.fn<ReplyFn>(async () => ({ outcome: "ok", text: "", turns: [toolCall, toolResult], finalText: "", end: true }));
+      const { session, sent } = makeSession(reply, {}, undefined, load);
+      await session.receive(setup());
+      await session.receive(prompt("bas, rakhiye"));
+      await session.idle();
+      // The model said nothing, so code says the goodbye.
+      expect(texts(sent).map((m) => m.token).join("")).toBe(SPOKEN_LINES.hinglish.goodbye);
+      await session.receive(prompt("hello?"));
+      expect(reply).toHaveBeenCalledOnce();
+      expect(sent.some((m) => m.type === "end")).toBe(false);
+      await vi.advanceTimersByTimeAsync(6000);
+      expect(sent.at(-1)).toEqual({ type: "end", handoffData: JSON.stringify({ reason: "agent_ended" }) });
+    });
   });
 });

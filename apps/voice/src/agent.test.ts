@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { createReplyFn, RETRY_AFTER_MS, toGeminiContents } from "./agent.ts";
+import { createReplyFn, MAX_TOOL_ROUNDS, RETRY_AFTER_MS, toGeminiContents } from "./agent.ts";
 
 /** A fake fetch that streams the given SSE chunks (split oddly, to test buffering). */
 function sseFetch(chunks: object[], status = 200, seen?: { url?: string; body?: unknown }): typeof fetch {
@@ -60,11 +60,11 @@ describe("createReplyFn (Gemini)", () => {
     expect((await run(sseFetch([{ candidates: [{ finishReason: "STOP" }] }]))).outcome).toBe("failed");
   });
 
-  it("retries once after a rate limit (429), then gives up", async () => {
+  it("retries once after overload (503) or a rate limit (429), then gives up", async () => {
     vi.useFakeTimers();
     try {
       let calls = 0;
-      const limitedOnce = (async (...args: Parameters<typeof fetch>) => (calls++ === 0 ? sseFetch([], 429) : sseFetch([part("Ji.")]))(...args)) as typeof fetch;
+      const limitedOnce = (async (...args: Parameters<typeof fetch>) => (calls++ === 0 ? sseFetch([], 503) : sseFetch([part("Ji.")]))(...args)) as typeof fetch;
       const run = (f: typeof fetch) => createReplyFn({ apiKey: "k", model: "m", fetchFn: f })(history, new AbortController().signal, () => {});
       const first = run(limitedOnce);
       await vi.advanceTimersByTimeAsync(RETRY_AFTER_MS);
@@ -86,5 +86,76 @@ describe("createReplyFn (Gemini)", () => {
     const pending = createReplyFn({ apiKey: "k", model: "m", fetchFn: hanging })(history, controller.signal, () => {});
     controller.abort();
     expect(await pending).toEqual({ outcome: "aborted", text: "" });
+  });
+});
+
+describe("tool calls (phase 7)", () => {
+  const history = [{ role: "user" as const, content: "12 tak de dunga" }];
+  const call = { functionCall: { name: "record_promise", args: { date: "2026-12-12" }, id: "c1" }, thoughtSignature: "SIG" };
+
+  /** Serves one SSE response per request and records each request body. */
+  function rounds(responses: object[][]) {
+    const bodies: { contents: { role: string; parts: Record<string, unknown>[] }[]; toolConfig?: { functionCallingConfig: { mode: string } } }[] = [];
+    let i = 0;
+    const fetchFn = (async (url: string, init?: RequestInit) => {
+      const seen: { body?: unknown } = {};
+      const res = await sseFetch(responses[i++] ?? [], 200, seen)(url, init);
+      bodies.push(seen.body as (typeof bodies)[number]);
+      return res;
+    }) as typeof fetch;
+    return { fetchFn, bodies };
+  }
+
+  it("runs the tool, sends the call back with its signature, then streams the read-back", async () => {
+    const { fetchFn, bodies } = rounds([[{ candidates: [{ content: { parts: [call] } }] }], [part("Theek hai, "), part("note kar liya.")]]);
+    const run = vi.fn(async () => ({ response: { result: "Saved: ₹7,000" } }));
+    const tokens: string[] = [];
+    const result = await createReplyFn({ apiKey: "k", model: "m", fetchFn })(history, new AbortController().signal, (t) => tokens.push(t), "S", { declarations: [{ name: "record_promise" }], run });
+
+    expect(run).toHaveBeenCalledWith("record_promise", { date: "2026-12-12" });
+    expect(tokens.join("")).toBe("Theek hai, note kar liya.");
+    expect(result).toMatchObject({ outcome: "ok", finalText: "Theek hai, note kar liya." });
+    expect(result.turns).toEqual([
+      { role: "tool_call", parts: [call] },
+      { role: "tool_result", parts: [{ functionResponse: { name: "record_promise", response: { result: "Saved: ₹7,000" }, id: "c1" } }] },
+    ]);
+    expect(bodies[1]!.contents.slice(1)).toEqual([
+      { role: "model", parts: [call] },
+      { role: "user", parts: [{ functionResponse: { name: "record_promise", response: { result: "Saved: ₹7,000" }, id: "c1" } }] },
+    ]);
+  });
+
+  it("stops after the round limit, with tools switched off in the last round", async () => {
+    const callChunk = [{ candidates: [{ content: { parts: [call] } }] }];
+    const { fetchFn, bodies } = rounds([callChunk, callChunk, [part("Landlord aapse baat karenge.")]]);
+    const run = vi.fn(async () => ({ response: { result: "ok" } }));
+    const result = await createReplyFn({ apiKey: "k", model: "m", fetchFn })(history, new AbortController().signal, () => {}, "S", { declarations: [], run });
+    expect(run).toHaveBeenCalledTimes(MAX_TOOL_ROUNDS - 1);
+    expect(bodies.map((b) => b.toolConfig?.functionCallingConfig.mode)).toEqual(["AUTO", "AUTO", "NONE"]);
+    expect(result.outcome).toBe("ok");
+  });
+
+  it("ends without another round when the goodbye came with end_call", async () => {
+    const end = { functionCall: { name: "end_call", args: { reason: "done" } } };
+    const { fetchFn, bodies } = rounds([[{ candidates: [{ content: { parts: [{ text: "Dhanyavaad!" }, end] } }] }]]);
+    const result = await createReplyFn({ apiKey: "k", model: "m", fetchFn })(history, new AbortController().signal, () => {}, "S", {
+      declarations: [],
+      run: async () => ({ response: { result: "Call ending." }, end: true }),
+    });
+    expect(bodies).toHaveLength(1);
+    expect(result).toMatchObject({ outcome: "ok", text: "Dhanyavaad!", finalText: "", end: true });
+  });
+
+  it("keeps history parts intact when merging", () => {
+    expect(
+      toGeminiContents([
+        { role: "tool_call", parts: [{ text: "Achha." }, call] },
+        { role: "tool_result", parts: [{ functionResponse: { name: "x", response: {} } }] },
+        { role: "user", content: "aur?" },
+      ]),
+    ).toEqual([
+      { role: "model", parts: [{ text: "Achha." }, call] },
+      { role: "user", parts: [{ functionResponse: { name: "x", response: {} } }, { text: "aur?" }] },
+    ]);
   });
 });

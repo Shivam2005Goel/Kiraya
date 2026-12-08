@@ -34,7 +34,12 @@ export const REPLY_TIMEOUT_MS = 10_000;
 
 /** Per-language lines spoken by code, not the model. `hi` uses the Hinglish lines until phase 8. */
 export const SPOKEN_LINES = {
-  en: { fillers: ["One moment.", "Hmm, okay.", "Sure, just a second."], slow: "Sorry, the line is a bit slow. Could you say that again?", fallback: FALLBACK_LINE_EN },
-  hinglish: { fillers: ["Ji, ek second.", "Hmm, achha.", "Ji, bas ek second."], slow: "Maaf kijiye, line thodi slow hai. Kya aap dobara bolenge?", fallback: "Maaf kijiye, main samajh nahi paayi. Landlord aapse baat kar lenge." },
+  en: { fillers: ["One moment.", "Hmm, okay.", "Sure, just a second."], slow: "Sorry, the line is a bit slow. Could you say that again?", fallback: FALLBACK_LINE_EN, goodbye: "Thank you, have a good day." },
+  hinglish: { fillers: ["Ji, ek second.", "Hmm, achha.", "Ji, bas ek second."], slow: "Maaf kijiye, line thodi slow hai. Kya aap dobara bolenge?", fallback: "Maaf kijiye, main samajh nahi paayi. Landlord aapse baat kar lenge.", goodbye: "Dhanyavaad, aapka din shubh ho." },
 } as const;
+/** After end_call, Twilio's `end` waits for the goodbye to be spoken: a rough speaking time, capped. */
+export const END_DELAY_MS = { base: 1000, perChar: 70, max: 6000 };
+/** Tool calls allowed in one call. */
+export const MAX_TOOL_CALLS = 8;
+
 export type SpokenLines = (typeof SPOKEN_LINES)[keyof typeof SPOKEN_LINES];

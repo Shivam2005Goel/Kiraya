@@ -8,27 +8,45 @@ import { PERSONA } from "./relay-config.ts";
 export type TenantLanguage = Enums<"tenant_language">;
 
 export interface CallContext {
+  tenantId: string;
   tenantName: string | null; // cleaned first name, e.g. "Ravi"
   unit: string;
   landlordName: string | null; // cleaned surname, e.g. "Sharma"
   language: TenantLanguage;
   today: string; // "8 December 2026"
-  current: null | { month: string; dueDate: string; amountDue: string; amountPaid: string; balance: string; balancePaise: number; status: RentStatus };
+  todayIso: string; // "2026-12-08"
+  /** The next 14 days, so the model can turn "Friday tak" into a date: "Wed 9 Dec = 2026-12-09, ..." */
+  calendar: string;
+  current: null | { cycleId: string; month: string; dueDate: string; amountDue: string; amountPaid: string; balance: string; balancePaise: number; status: RentStatus };
   openPromise: null | { amount: string; date: string };
   earlierUnpaid: string | null;
 }
 
 export interface ContextRows {
-  tenant: { name: string; unit: string; language: TenantLanguage };
+  tenant: { id: string; name: string; unit: string; language: TenantLanguage };
   landlordName: string | null;
-  cycles: { period: string; due_date: string; amount_due_paise: number; amount_paid_paise: number; status: RentStatus }[];
+  cycles: { id: string; period: string; due_date: string; amount_due_paise: number; amount_paid_paise: number; status: RentStatus }[];
   openPromise: { amount_paise: number; promised_date: string } | null;
 }
 
 const dayMonth = new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "long", timeZone: "UTC" });
 const dayMonthYear = new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
 const monthYear = new Intl.DateTimeFormat("en-IN", { month: "long", year: "numeric", timeZone: "UTC" });
+const shortDay = new Intl.DateTimeFormat("en-IN", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" });
+const weekdayDay = (d: Date) => {
+  const p = Object.fromEntries(shortDay.formatToParts(d).map((x) => [x.type, x.value]));
+  return `${p.weekday} ${p.day} ${p.month}`;
+};
+const fullWeekday = new Intl.DateTimeFormat("en-IN", { weekday: "long", timeZone: "UTC" });
 const utc = (date: string) => new Date(`${date}T00:00:00Z`);
+
+/** "Wed 9 Dec = 2026-12-09, Thu 10 Dec = 2026-12-10, ..." for the days after `today`. */
+export function buildCalendar(today: string, days = 14): string {
+  return Array.from({ length: days }, (_, i) => {
+    const d = new Date(utc(today).getTime() + (i + 1) * 86_400_000);
+    return `${weekdayDay(d)} = ${d.toISOString().slice(0, 10)}`;
+  }).join(", ");
+}
 
 /** One word of a name, letters and their accent marks only (any script), at most 40 characters; null if nothing is left. */
 export function cleanName(name: string | null | undefined, word: "first" | "last"): string | null {
@@ -47,13 +65,17 @@ export function buildCallContext(rows: ContextRows, now: Date): CallContext {
   const balance = cycle ? Math.max(0, cycle.amount_due_paise - cycle.amount_paid_paise) : 0;
 
   return {
+    tenantId: rows.tenant.id,
     tenantName: cleanName(rows.tenant.name, "first"),
     unit: rows.tenant.unit.slice(0, 40),
     landlordName: cleanName(rows.landlordName, "last"),
     language: rows.tenant.language,
-    today: dayMonthYear.format(utc(today)),
+    today: `${fullWeekday.format(utc(today))} ${dayMonthYear.format(utc(today))}`,
+    todayIso: today,
+    calendar: buildCalendar(today),
     current: cycle
       ? {
+          cycleId: cycle.id,
           month: monthYear.format(utc(cycle.period)),
           dueDate: dayMonth.format(utc(cycle.due_date)),
           amountDue: formatINR(cycle.amount_due_paise),
@@ -87,7 +109,8 @@ export function buildSystemPrompt(ctx: CallContext): string {
       : `Namaste ${name} ji, main ${PERSONA.name}, ${landlord} ki AI assistant, rent ke baare mein call kiya tha.`;
   const c = ctx.current;
   const facts = [
-    `- Tenant: ${name}, ${ctx.unit}. Landlord: ${landlord}. Today is ${ctx.today}.`,
+    `- Tenant: ${name}, ${ctx.unit}. Landlord: ${landlord}. Today is ${ctx.today} (${ctx.todayIso}).`,
+    `- Calendar: ${ctx.calendar}.`,
     c
       ? `- ${c.month} rent: ${c.amountDue}, due ${c.dueDate}. Paid so far: ${c.amountPaid}. Balance: ${c.balance}. Status: ${RENT_STATUS_LABELS[c.status].toLowerCase()}.`
       : "- This month's rent details: not available. Say the landlord will share them.",
@@ -107,18 +130,26 @@ How the call goes:
 3. If they ask who you are or whether you are a real person, say honestly that you are ${landlord}'s AI assistant.
 ${beingChecked ? `4. The landlord is checking this month's rent (for example a payment the tenant says they made), so do not ask for money or a payment date. Say the landlord is looking into it and ask if there is anything they want to pass on (for example: "${en ? `${landlord} is looking into it. Is there anything you'd like me to pass on?` : `${landlord} abhi isse check kar rahe hain. Kya aap unse kuch kehna chahenge?`}").` : nothingDue ? `4. Nothing is due right now. Thank ${name} ji for paying on time, ask if there is anything they want to tell the landlord${en ? "" : ' ("Kya aap unse kuch kehna chahenge?")'}, and do not ask for money.` : `4. Tell them what is due in one sentence, then ask when they can pay. Mention earlier unpaid months once, after this month.`}
 
+Saving things (only after they have confirmed they are ${name}): you save things only by calling a tool. Saying "noted" does not save anything, so never say you have noted, saved or will pass something on unless you call the tool in that same reply.
+- A date to pay ("Friday tak", "15 ko de dunga", "next week"): call record_promise with the date from the calendar, adding the amount only if it is less than the balance. Then repeat what it returns, for example "${en ? "Okay, ₹7,000 by Saturday 12 December, I've noted that." : "Theek hai, Saturday 12 December tak ₹7,000, maine note kar liya."}" If it is not saved, ask again. If they correct it, call it again.
+- Already paid ("maine bhej diya", "I paid yesterday"): call mark_payment_claimed. Say the landlord will check and confirm. Never say the rent is paid.
+- A repair, a complaint, or a disagreement about the rent amount: call log_issue (kind dispute only for the rent amount; description in English). Then say you will pass it on.
+- Ending (the conversation is done, it is the wrong person, they want you to stop calling, or to call later): call end_call first, then say a short goodbye. Reasons: asked_to_stop if they don't want calls, wrong_number if they say the number is wrong, wrong_person, call_later, otherwise done.
+- You can never record a payment, change the rent, or promise anything for the landlord. Never call a tool for something they did not say.
+
 How you speak:
 - ${languageRule}
 - Sound like a real, friendly person: short sentences, one thing at a time, and let them talk. Acknowledge what they say (${acknowledge}) before replying. Never read out all the facts at once.
 - One or two short sentences per reply, as one line with no line breaks. No lists, markdown, emoji or symbols, except amounts written exactly as given (like ₹7,000).
 - Be respectful ("ji", "aap"). You do not know the tenant's gender, so never guess it from their name: in Hindi always use the respectful plural for them ("aap de payenge", "karenge", "chahenge", "chahte hain"), never feminine forms ("payengi", "karengi", "chahti hain") or singular forms ("karoge", "karogi").
 - Be warm and calm. Never threaten, pressure or shame anyone.
-- You cannot change anything on this call. If they promise a date, say you will pass it to the landlord.
-- If they ask you to stop calling or say they are busy, apologise briefly and say goodbye.
+- If they ask you to stop calling or say they are busy, apologise briefly and end the call.
 
 Facts for this call (the only facts you may state; never state any other amount, date or name):
 ${facts.join("\n")}
-If they ask about anything not listed here, say the landlord will get back to them.`;
+If they ask about anything not listed here, say the landlord will get back to them.
+
+${en ? "Language: reply in English unless the tenant speaks Hindi." : "Language: reply in Hinglish (Roman letters) unless the tenant speaks only English."}`;
 }
 
 /** Reads the tenant's facts for this call. Null if the interaction or tenant is gone. */
@@ -129,9 +160,9 @@ export async function loadCallContext(db: Db, interactionId: string, now = new D
 
 export async function loadTenantContext(db: Db, tenantId: string, now = new Date()): Promise<CallContext | null> {
   const [tenant, landlord, cycles, promise] = await Promise.all([
-    db.from("tenants").select("name, unit, language").eq("id", tenantId).maybeSingle(),
+    db.from("tenants").select("id, name, unit, language").eq("id", tenantId).maybeSingle(),
     db.from("landlord").select("name").limit(1).maybeSingle(),
-    db.from("rent_cycles").select("period, due_date, amount_due_paise, amount_paid_paise, status").eq("tenant_id", tenantId),
+    db.from("rent_cycles").select("id, period, due_date, amount_due_paise, amount_paid_paise, status").eq("tenant_id", tenantId),
     db.from("promises").select("amount_paise, promised_date").eq("tenant_id", tenantId).eq("status", "open").order("promised_date").limit(1).maybeSingle(),
   ]);
   for (const r of [tenant, landlord, cycles, promise]) if (r.error) throw new Error(`call context: ${r.error.code ?? "query failed"}`);

@@ -1,7 +1,7 @@
 import Fastify, { type FastifyInstance, type FastifyServerOptions } from "fastify";
 import formbody from "@fastify/formbody";
 import websocket from "@fastify/websocket";
-import type { ReplyFn } from "./agent.ts";
+import type { ReplyFn, ToolKit } from "./agent.ts";
 import { buildGreeting, buildSystemPrompt, type CallContext } from "./call-context.ts";
 import type { UnsignedCallVerifier } from "./call-verify.ts";
 import { runServiceChecks, type ServiceCheck } from "./health.ts";
@@ -25,6 +25,8 @@ export interface CallRoutesOptions {
   maxCallMs?: number;
   /** Tenant facts for the greeting and the prompt (specs/06-tenant-context.md). Phase 5 wording if omitted. */
   callContext?: (interactionId: string) => Promise<CallContext | null>;
+  /** The agent's tools for this call (phase 7). No tools if omitted. */
+  callTools?: (interactionId: string, ctx: CallContext) => ToolKit;
 }
 
 export interface ServerOptions {
@@ -135,7 +137,9 @@ function registerCallRoutes(app: FastifyInstance, opts: CallRoutesOptions) {
         maxCallMs: opts.maxCallMs,
         callPrompt: async (id) => {
           const ctx = await opts.callContext?.(id);
-          return ctx ? { system: buildSystemPrompt(ctx), lines: SPOKEN_LINES[ctx.language === "en" ? "en" : "hinglish"] } : null;
+          return ctx
+            ? { system: buildSystemPrompt(ctx), lines: SPOKEN_LINES[ctx.language === "en" ? "en" : "hinglish"], tools: opts.callTools?.(id, ctx) }
+            : null;
         },
         // Unsigned connection: setup must match a live call we placed (checked with Twilio's API).
         verifyUnsigned: typeof request.headers["x-twilio-signature"] === "string" ? undefined : opts.verifyUnsignedCall,
