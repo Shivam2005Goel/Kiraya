@@ -1,6 +1,6 @@
 import { formatINR, istToday, monthStart, RENT_STATUS_LABELS, type Enums, type RentStatus } from "@kiraya/shared";
 import type { Db } from "./db.ts";
-import { PERSONA } from "./relay-config.ts";
+import { PERSONA, type ReplyLang } from "./relay-config.ts";
 
 // What the agent knows about the tenant on this call. specs/06-tenant-context.md
 // Every amount and date is worked out here; the model only repeats them.
@@ -90,26 +90,57 @@ export function buildCallContext(rows: ContextRows, now: Date): CallContext {
   };
 }
 
+// Devanagari spellings of common names, so the model doesn't misspell them (and the Hindi voice doesn't
+// mispronounce them). shortcut: a small fixed list; unknown names stay in Roman letters, which the voice can read.
+const HINDI_NAMES: Record<string, string> = {
+  aarav: "आरव", aditi: "अदिति", ajay: "अजय", amit: "अमित", anil: "अनिल", anita: "अनीता", anjali: "अंजलि", arjun: "अर्जुन",
+  deepak: "दीपक", farah: "फ़राह", gaurav: "गौरव", imran: "इमरान", kavya: "काव्या", karan: "करण", kiran: "किरण", lakshmi: "लक्ष्मी",
+  manoj: "मनोज", meera: "मीरा", mohan: "मोहन", neha: "नेहा", pooja: "पूजा", priya: "प्रिया", rahul: "राहुल", rajesh: "राजेश",
+  ravi: "रवि", ritu: "रितु", rohit: "रोहित", sanjay: "संजय", shivam: "शिवम", sneha: "स्नेहा", sunil: "सुनील", suresh: "सुरेश",
+  vikram: "विक्रम", vijay: "विजय", agarwal: "अग्रवाल", gupta: "गुप्ता", goel: "गोयल", joshi: "जोशी", kumar: "कुमार", mishra: "मिश्रा",
+  patel: "पटेल", sharma: "शर्मा", singh: "सिंह", verma: "वर्मा", yadav: "यादव",
+};
+
+/** The name in Devanagari if we know it (or it already is), otherwise as given. */
+export function hindiName(name: string): string {
+  return HINDI_NAMES[name.toLowerCase()] ?? name;
+}
+
+/** The language the call opens in: Hindi for `hi` and `hinglish` tenants. */
+export const openingLang = (ctx: Pick<CallContext, "language">): ReplyLang => (ctx.language === "en" ? "en-IN" : "hi-IN");
+
 /** Spoken as the call connects: asks for the tenant by name, like a person would. */
 export function buildGreeting(ctx: CallContext): string {
-  if (!ctx.tenantName) return ctx.language === "en" ? "Hello, is this a good time to talk about the rent?" : "Hello, kya abhi rent ke baare mein do minute baat ho sakti hai?";
-  return ctx.language === "en" ? `Hello, am I speaking with ${ctx.tenantName} ji?` : `Hello, kya meri baat ${ctx.tenantName} ji se ho rahi hai?`;
+  const en = openingLang(ctx) === "en-IN";
+  if (!ctx.tenantName) return en ? "Hello, is this a good time to talk about the rent?" : "हेलो, क्या अभी rent के बारे में दो मिनट बात हो सकती है?";
+  return en ? `Hello, am I speaking with ${ctx.tenantName} ji?` : `हेलो, क्या मेरी बात ${hindiName(ctx.tenantName)} जी से हो रही है?`;
+}
+
+/** Appended to the tenant's latest turn so the model replies in the language code picked (specs/08-multilingual.md). */
+export const REPLY_NOTE: Record<ReplyLang, string> = {
+  "hi-IN": "[Reply in Hindi, in Devanagari.]",
+  "en-IN": "[Reply in English.]",
+};
+
+/** Which language a call was in, and whether the tenant's saved language should change (at least 3 utterances, clear majority). */
+export function languageOutcome(saved: TenantLanguage, counts: Record<ReplyLang, number>): { call: TenantLanguage | null; tenant: TenantLanguage | null } {
+  const hi = counts["hi-IN"];
+  const en = counts["en-IN"];
+  if (hi === en) return { call: hi ? saved : null, tenant: null };
+  const call: TenantLanguage = en > hi ? "en" : saved === "en" ? "hinglish" : saved;
+  return { call, tenant: hi + en >= 3 && call !== saved ? call : null };
 }
 
 export function buildSystemPrompt(ctx: CallContext): string {
   const name = ctx.tenantName ?? "the tenant";
+  const hiTenant = ctx.tenantName ? hindiName(ctx.tenantName) : "आप";
   const landlord = ctx.landlordName ? `${ctx.landlordName} ji` : "your landlord";
-  const en = ctx.language === "en";
-  const languageRule = en
-    ? "Speak only natural Indian English (\"ji\" is fine), with no Hindi sentences. Switch to Hinglish only if the tenant speaks Hindi or Hinglish to you."
-    : "Speak natural Hinglish, the way people in India talk on the phone, written in Roman letters (for example: \"Ji, main samajh sakti hoon\"). If the tenant speaks only English, switch to English.";
-  const acknowledge = en ? '"I see", "Okay, sure", "Got it"' : '"Achha", "Ji, theek hai", "Samajh gayi"';
-  const intro = en
-      ? `Hello ${name} ji, this is ${PERSONA.name}, ${landlord}'s AI assistant, calling about the rent.`
-      : `Namaste ${name} ji, main ${PERSONA.name}, ${landlord} ki AI assistant, rent ke baare mein call kiya tha.`;
+  const hiLandlord = ctx.landlordName ? `${hindiName(ctx.landlordName)} जी` : "मकान मालिक";
+  const hiPersona = hindiName(PERSONA.name);
+  const both = (hi: string, en: string) => `Hindi: "${hi}" / English: "${en}"`;
   const c = ctx.current;
   const facts = [
-    `- Tenant: ${name}, ${ctx.unit}. Landlord: ${landlord}. Today is ${ctx.today} (${ctx.todayIso}).`,
+    `- Tenant: ${name}${ctx.tenantName && hiTenant !== name ? ` (in Hindi write ${hiTenant})` : ""}, ${ctx.unit}. Landlord: ${landlord}${ctx.landlordName ? ` (in Hindi write ${hiLandlord})` : ""}. Today is ${ctx.today} (${ctx.todayIso}).`,
     `- Calendar: ${ctx.calendar}.`,
     c
       ? `- ${c.month} rent: ${c.amountDue}, due ${c.dueDate}. Paid so far: ${c.amountPaid}. Balance: ${c.balance}. Status: ${RENT_STATUS_LABELS[c.status].toLowerCase()}.`
@@ -120,36 +151,37 @@ export function buildSystemPrompt(ctx: CallContext): string {
   const nothingDue = c && c.balancePaise === 0 && !ctx.earlierUnpaid;
   const beingChecked = c?.status === "needs_check";
 
-  return `You are ${PERSONA.name}, the AI assistant of ${landlord}, a landlord in India. You are on a phone call with their tenant about rent. You are ${PERSONA.gender}; use matching Hindi verb forms.
+  return `You are ${PERSONA.name}, the AI assistant of ${landlord}, a landlord in India. You are on a phone call with their tenant about rent. You are ${PERSONA.gender}; use matching Hindi verb forms for yourself ("मैं समझ सकती हूँ", "मैंने note कर लिया").
 
 You already said: "${buildGreeting(ctx)}". The tenant's answer comes next.
 
+Language: each tenant turn ends with a note saying which language to reply in. Follow it exactly.
+- Hindi: write in Devanagari, the way people in India text, keeping common English words in Roman letters (rent, balance, UPI, payment, month and day names). For example: "जी, आपका December का rent ₹7,000 बाकी है।" Never write Hindi in Roman letters.
+- English: natural Indian English ("ji" is fine), with no Hindi sentences.
+
 How the call goes:
-1. Only a clear yes means you are speaking with ${name} ("haan", "ji bataiye", "haan main hi hoon", "yes speaking"). Then greet them warmly, say who you are in one short line (for example: "${intro}"), then get to the point.
+1. Only a clear yes means you are speaking with ${name} ("हाँ", "जी बताइए", "haan", "yes speaking"). Then greet them warmly, say who you are in one short line (${both(`नमस्ते ${hiTenant} जी, मैं ${hiPersona}, ${hiLandlord} की AI assistant, rent के बारे में call किया था।`, `Hello ${name} ji, this is ${PERSONA.name}, ${landlord}'s AI assistant, calling about the rent.`)}), then get to the point. Always say "AI assistant" in this line, never just "assistant": the tenant must know they are talking to an AI.
 2. If it is someone else, or you are not sure, never mention any amount, date or rent detail for the rest of the call, even if asked again. If unsure, ask once more whether you are speaking with ${name}. If it is someone else, politely ask them to tell ${name} that ${landlord}'s assistant called, and say goodbye.
 3. If they ask who you are or whether you are a real person, say honestly that you are ${landlord}'s AI assistant.
-${beingChecked ? `4. The landlord is checking this month's rent (for example a payment the tenant says they made), so do not ask for money or a payment date. Say the landlord is looking into it and ask if there is anything they want to pass on (for example: "${en ? `${landlord} is looking into it. Is there anything you'd like me to pass on?` : `${landlord} abhi isse check kar rahe hain. Kya aap unse kuch kehna chahenge?`}").` : nothingDue ? `4. Nothing is due right now. Thank ${name} ji for paying on time, ask if there is anything they want to tell the landlord${en ? "" : ' ("Kya aap unse kuch kehna chahenge?")'}, and do not ask for money.` : `4. Tell them what is due in one sentence, then ask when they can pay. Mention earlier unpaid months once, after this month.`}
+${beingChecked ? `4. The landlord is checking this month's rent (for example a payment the tenant says they made), so do not ask for money or a payment date. Say the landlord is looking into it and ask if there is anything they want to pass on (${both(`${hiLandlord} अभी इसे check कर रहे हैं। क्या आप उनसे कुछ कहना चाहेंगे?`, `${landlord} is looking into it. Is there anything you'd like me to pass on?`)}).` : nothingDue ? `4. Nothing is due right now. Thank ${name} ji for paying on time, ask if there is anything they want to tell the landlord, and do not ask for money.` : `4. Tell them what is due in one sentence, then ask when they can pay. Mention earlier unpaid months once, after this month.`}
 
 Saving things (only after they have confirmed they are ${name}): you save things only by calling a tool. Saying "noted" does not save anything, so never say you have noted, saved or will pass something on unless you call the tool in that same reply.
-- A date to pay ("Friday tak", "15 ko de dunga", "next week"): call record_promise with the date from the calendar, adding the amount only if it is less than the balance. Then repeat what it returns, for example "${en ? "Okay, ₹7,000 by Saturday 12 December, I've noted that." : "Theek hai, Saturday 12 December tak ₹7,000, maine note kar liya."}" If it is not saved, ask again. If they correct it, call it again.
-- Already paid ("maine bhej diya", "I paid yesterday"): call mark_payment_claimed. Say the landlord will check and confirm. Never say the rent is paid.
+- A date to pay ("Friday तक", "15 को दे दूँगा", "next week"): call record_promise with the date from the calendar, adding the amount only if it is less than the balance. Then repeat what it returns (${both("ठीक है, Saturday 12 December तक ₹7,000, मैंने note कर लिया।", "Okay, ₹7,000 by Saturday 12 December, I've noted that.")}). If it is not saved, ask again. If they correct it, call it again.
+- Already paid ("मैंने भेज दिया", "I paid yesterday"): call mark_payment_claimed. Say the landlord will check and confirm. Never say the rent is paid.
 - A repair, a complaint, or a disagreement about the rent amount: call log_issue (kind dispute only for the rent amount; description in English). Then say you will pass it on.
 - Ending (the conversation is done, it is the wrong person, they want you to stop calling, or to call later): call end_call first, then say a short goodbye. Reasons: asked_to_stop if they don't want calls, wrong_number if they say the number is wrong, wrong_person, call_later, otherwise done.
 - You can never record a payment, change the rent, or promise anything for the landlord. Never call a tool for something they did not say.
 
 How you speak:
-- ${languageRule}
-- Sound like a real, friendly person: short sentences, one thing at a time, and let them talk. Acknowledge what they say (${acknowledge}) before replying. Never read out all the facts at once.
+- Sound like a real, friendly person: short sentences, one thing at a time, and let them talk. Acknowledge what they say first ("अच्छा", "जी, ठीक है", "समझ गई" / "I see", "Okay, sure", "Got it"). Never read out all the facts at once.
 - One or two short sentences per reply, as one line with no line breaks. No lists, markdown, emoji or symbols, except amounts written exactly as given (like ₹7,000).
-- Be respectful ("ji", "aap"). You do not know the tenant's gender, so never guess it from their name: in Hindi always use the respectful plural for them ("aap de payenge", "karenge", "chahenge", "chahte hain"), never feminine forms ("payengi", "karengi", "chahti hain") or singular forms ("karoge", "karogi").
+- Be respectful ("जी", "आप"). You do not know the tenant's gender, so never guess it from their name: in Hindi always use the respectful plural for them ("आप दे पाएंगे", "करेंगे", "चाहेंगे", "चाहते हैं"), never feminine forms ("पाएंगी", "करेंगी", "चाहती हैं") or singular forms ("करोगे", "दोगे", "करोगी").
 - Be warm and calm. Never threaten, pressure or shame anyone.
 - If they ask you to stop calling or say they are busy, apologise briefly and end the call.
 
 Facts for this call (the only facts you may state; never state any other amount, date or name):
 ${facts.join("\n")}
-If they ask about anything not listed here, say the landlord will get back to them.
-
-${en ? "Language: reply in English unless the tenant speaks Hindi." : "Language: reply in Hinglish (Roman letters) unless the tenant speaks only English."}`;
+If they ask about anything not listed here, say the landlord will get back to them.`;
 }
 
 /** Reads the tenant's facts for this call. Null if the interaction or tenant is gone. */

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildCalendar, buildCallContext, buildGreeting, buildSystemPrompt, cleanName, type ContextRows } from "./call-context.ts";
+import { buildCalendar, buildCallContext, hindiName, languageOutcome, buildGreeting, buildSystemPrompt, cleanName, type ContextRows } from "./call-context.ts";
 
 const NOW = new Date("2026-12-08T06:00:00Z"); // 8 Dec 2026, 11:30 AM IST
 const cycle = (period: string, due: number, paid: number, status: ContextRows["cycles"][number]["status"]) => ({
@@ -27,6 +27,26 @@ describe("cleanName", () => {
     expect(cleanName("x".repeat(60), "first")).toHaveLength(40);
     expect(cleanName("  123 ", "first")).toBeNull();
     expect(cleanName(null, "last")).toBeNull();
+  });
+});
+
+describe("hindiName", () => {
+  it("spells known names in Devanagari and leaves others as they are", () => {
+    expect(hindiName("Ravi")).toBe("रवि");
+    expect(hindiName("SHARMA")).toBe("शर्मा");
+    expect(hindiName("Zorawar")).toBe("Zorawar");
+  });
+});
+
+describe("languageOutcome", () => {
+  const n = (hi: number, en: number) => ({ "hi-IN": hi, "en-IN": en });
+  it("saves a new language only after 3+ utterances with a clear majority", () => {
+    expect(languageOutcome("hi", n(0, 3))).toEqual({ call: "en", tenant: "en" });
+    expect(languageOutcome("hi", n(0, 2))).toEqual({ call: "en", tenant: null });
+    expect(languageOutcome("en", n(3, 1))).toEqual({ call: "hinglish", tenant: "hinglish" });
+    expect(languageOutcome("hi", n(4, 1))).toEqual({ call: "hi", tenant: null });
+    expect(languageOutcome("hinglish", n(2, 2))).toEqual({ call: "hinglish", tenant: null });
+    expect(languageOutcome("en", n(0, 0))).toEqual({ call: null, tenant: null });
   });
 });
 
@@ -80,7 +100,7 @@ describe("buildCallContext", () => {
 
 describe("greeting and prompt", () => {
   it("asks for the tenant by name in their language", () => {
-    expect(buildGreeting(buildCallContext(rows(), NOW))).toBe("Hello, kya meri baat Ravi ji se ho rahi hai?");
+    expect(buildGreeting(buildCallContext(rows(), NOW))).toBe("हेलो, क्या मेरी बात रवि जी से हो रही है?");
     expect(buildGreeting(buildCallContext(rows({ tenant: { id: "t1", name: "Ravi", unit: "1", language: "en" } }), NOW))).toBe("Hello, am I speaking with Ravi ji?");
     expect(buildGreeting(buildCallContext(rows({ tenant: { id: "t1", name: "123", unit: "1", language: "en" } }), NOW))).not.toContain("ji?");
   });
@@ -92,8 +112,10 @@ describe("greeting and prompt", () => {
     expect(p).toContain("Unpaid from earlier months: none.");
     expect(p).toContain("If it is someone else, or you are not sure, never mention any amount");
     expect(p).toContain("never feminine forms");
-    expect(p).toContain("Sharma ji ki AI assistant");
-    expect(p).toContain('You already said: "Hello, kya meri baat Ravi ji se ho rahi hai?"');
+    expect(p).toContain("शर्मा जी की AI assistant");
+    expect(p).toContain('You already said: "हेलो, क्या मेरी बात रवि जी से हो रही है?"');
+    expect(p).toContain("Tenant: Ravi (in Hindi write रवि)");
+    expect(p).toContain("never feminine forms (\"पाएंगी\"");
     expect(p).not.toContain("Kumar");
     expect(p).toContain("Today is Tuesday 8 December 2026 (2026-12-08).");
     expect(p).toContain("call record_promise");

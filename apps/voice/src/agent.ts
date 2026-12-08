@@ -125,7 +125,7 @@ export function createReplyFn({ apiKey, model, log, fetchFn = fetch }: GeminiOpt
               systemInstruction: { parts: [{ text: systemPrompt }] },
               contents: toGeminiContents([...history, ...turns]),
               ...(tools ? { tools: [{ functionDeclarations: tools.declarations }], toolConfig: { functionCallingConfig: { mode: canCall ? "AUTO" : "NONE" } } } : {}),
-              generationConfig: { maxOutputTokens: 120, thinkingConfig: { thinkingLevel: "minimal" } }, // lowest time to first word
+              generationConfig: { maxOutputTokens: 200, thinkingConfig: { thinkingLevel: "minimal" } }, // lowest time to first word
             }),
             signal,
           });

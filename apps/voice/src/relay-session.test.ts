@@ -45,7 +45,8 @@ function makeSession(reply: ReplyFn, store: Partial<CallStore> = {}, maxCallMs?:
   return { session, sent, close, finish };
 }
 
-const texts = (sent: RelayOutbound[]) => sent.filter((m) => m.type === "text");
+/** Text messages, without the voice tag on each reply's first token (tested on its own). */
+const texts = (sent: RelayOutbound[]) => sent.flatMap((m) => (m.type === "text" ? [{ type: m.type, token: m.token, last: m.last }] : []));
 
 afterEach(() => {
   vi.useRealTimers();
@@ -55,7 +56,7 @@ describe("RelaySession", () => {
   it("gives the reply this call's system prompt, or the basic one if loading fails", async () => {
     const seen: (string | undefined)[] = [];
     const reply: ReplyFn = async (_h, _s, _t, system) => (seen.push(system), { outcome: "ok", text: "Ji." });
-    const loads: RelaySessionDeps["callPrompt"][] = [async () => ({ system: "TENANT PROMPT", lines: SPOKEN_LINES.hinglish }), async () => Promise.reject(new Error("db down"))];
+    const loads: RelaySessionDeps["callPrompt"][] = [async () => ({ system: "TENANT PROMPT", lang: "hi-IN" as const, language: "hinglish" as const }), async () => Promise.reject(new Error("db down"))];
     for (const load of loads) {
       const { session } = makeSession(reply, {}, undefined, load);
       await session.receive(setup());
@@ -67,18 +68,18 @@ describe("RelaySession", () => {
 
   it("says a filler when the reply is slow to start, and gives up politely if it's stuck", async () => {
     vi.useFakeTimers();
-    const hinglish: RelaySessionDeps["callPrompt"] = async () => ({ system: "P", lines: SPOKEN_LINES.hinglish });
+    const hinglish: RelaySessionDeps["callPrompt"] = async () => ({ system: "P", lang: "hi-IN" as const, language: "hinglish" as const });
     const { session, sent } = makeSession(scriptedReply([{ hang: true }, { tokens: ["Ji."] }]), {}, 600_000, hinglish);
     await session.receive(setup());
     await session.receive(prompt("Kitna baaki hai?"));
     await vi.advanceTimersByTimeAsync(1499);
     expect(texts(sent)).toEqual([]);
     await vi.advanceTimersByTimeAsync(1);
-    expect(texts(sent)).toEqual([{ type: "text", token: "Ji, ek second. ", last: false }]);
+    expect(texts(sent)).toEqual([{ type: "text", token: "जी, एक सेकंड। ", last: false }]);
     await vi.advanceTimersByTimeAsync(8500);
     await session.idle();
-    expect(texts(sent).at(-1)).toEqual({ type: "text", token: SPOKEN_LINES.hinglish.slow, last: true });
-    expect(session.history.at(-1)).toEqual({ role: "assistant", content: `Ji, ek second. ${SPOKEN_LINES.hinglish.slow}` });
+    expect(texts(sent).at(-1)).toEqual({ type: "text", token: SPOKEN_LINES["hi-IN"].slow, last: true });
+    expect(session.history.at(-1)).toEqual({ role: "assistant", content: `जी, एक सेकंड। ${SPOKEN_LINES["hi-IN"].slow}` });
 
     // A fast reply gets no filler, and the next filler would be a different one.
     sent.length = 0;
@@ -195,7 +196,7 @@ describe("RelaySession", () => {
     await session.receive(setup());
     await session.receive(prompt("Bye"));
     await session.closeSession();
-    expect(finish).toHaveBeenCalledWith(ID);
+    expect(finish).toHaveBeenCalledWith(ID, undefined);
     vi.advanceTimersByTime(120_000);
     expect(sent.some((m) => m.type === "end")).toBe(false);
   });
@@ -203,8 +204,8 @@ describe("RelaySession", () => {
   describe("tools (phase 7)", () => {
     const toolCall = { role: "tool_call" as const, parts: [{ functionCall: { name: "record_promise", args: { date: "2026-12-12" } } }] };
     const toolResult = { role: "tool_result" as const, parts: [{ functionResponse: { name: "record_promise", response: { result: "Saved" } } }] };
-    const withTools = (run = vi.fn(async () => ({ response: { result: "Saved" } })), lines = SPOKEN_LINES.hinglish) =>
-      ({ load: (async () => ({ system: "S", lines, tools: { declarations: [], run } })) as RelaySessionDeps["callPrompt"], run });
+    const withTools = (run = vi.fn(async () => ({ response: { result: "Saved" } }))) =>
+      ({ load: (async () => ({ system: "S", lang: "hi-IN" as const, language: "hinglish" as const, tools: { declarations: [], run } })) as RelaySessionDeps["callPrompt"], run });
 
     it("passes a capped tool kit and keeps tool turns before the spoken read-back", async () => {
       const { load, run } = withTools();
@@ -252,12 +253,51 @@ describe("RelaySession", () => {
       await session.receive(prompt("bas, rakhiye"));
       await session.idle();
       // The model said nothing, so code says the goodbye.
-      expect(texts(sent).map((m) => m.token).join("")).toBe(SPOKEN_LINES.hinglish.goodbye);
+      expect(texts(sent).map((m) => m.token).join("")).toBe(SPOKEN_LINES["hi-IN"].goodbye);
       await session.receive(prompt("hello?"));
       expect(reply).toHaveBeenCalledOnce();
       expect(sent.some((m) => m.type === "end")).toBe(false);
       await vi.advanceTimersByTimeAsync(6000);
       expect(sent.at(-1)).toEqual({ type: "end", handoffData: JSON.stringify({ reason: "agent_ended" }) });
+    });
+  });
+
+  describe("language (phase 8)", () => {
+    const hindi: RelaySessionDeps["callPrompt"] = async () => ({ system: "S", lang: "hi-IN", language: "hi" });
+    const say = (voicePrompt: string, lang: string) => JSON.stringify({ type: "prompt", voicePrompt, last: true, lang });
+
+    it("tags each reply's first token with its voice, and switches after two utterances in the other language", async () => {
+      const seen: string[] = [];
+      const reply: ReplyFn = async (history, _s, onToken) => {
+        seen.push((history.at(-1) as { content: string }).content);
+        onToken("a");
+        onToken("b");
+        return { outcome: "ok", text: "ab" };
+      };
+      const { session, sent, finish } = makeSession(reply, {}, undefined, hindi);
+      await session.receive(setup());
+      const turns = [["हाँ जी", "hi"], ["okay", "en"], ["fine", "en"], ["अब हिंदी में बात करते हैं", "hi"], ["okay", "en"]] as const;
+      for (const [line, lang] of turns) {
+        await session.receive(say(line, lang));
+        await session.idle();
+      }
+      const firsts = sent.filter((m) => m.type === "text" && m.lang).map((m) => (m as { lang: string }).lang);
+      // A lone "okay" doesn't flip it, two short ones in a row do, and a full sentence flips it at once.
+      expect(firsts).toEqual(["hi-IN", "hi-IN", "en-IN", "hi-IN", "hi-IN"]);
+      expect(sent.filter((m) => m.type === "text").length).toBe(15); // 3 per reply, only the first tagged
+      expect(seen.slice(0, 3)).toEqual(["हाँ जी\n[Reply in Hindi, in Devanagari.]", "okay\n[Reply in Hindi, in Devanagari.]", "fine\n[Reply in English.]"]);
+      expect(session.history[0]).toEqual({ role: "user", content: "हाँ जी" }); // the note isn't stored
+
+      await session.closeSession();
+      expect(finish).toHaveBeenCalledWith(ID, { call: "en", tenant: "en" });
+    });
+
+    it("speaks fixed lines in the reply language", async () => {
+      const { session, sent } = makeSession(scriptedReply([{ tokens: [], outcome: "failed" }]), {}, undefined, hindi);
+      await session.receive(setup());
+      await session.receive(say("क्या?", "hi"));
+      await session.idle();
+      expect(sent.at(-1)).toEqual({ type: "text", token: SPOKEN_LINES["hi-IN"].fallback, last: true, lang: "hi-IN" });
     });
   });
 });

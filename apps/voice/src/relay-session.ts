@@ -1,24 +1,35 @@
 import type { History, ReplyFn, ToolKit } from "./agent.ts";
-import { END_DELAY_MS, FILLER_AFTER_MS, MAX_CALL_MS, MAX_TOOL_CALLS, REPLY_TIMEOUT_MS, SPOKEN_LINES, type SpokenLines } from "./relay-config.ts";
+import { languageOutcome, REPLY_NOTE, type TenantLanguage } from "./call-context.ts";
+import {
+  END_DELAY_MS,
+  FILLER_AFTER_MS,
+  MAX_CALL_MS,
+  MAX_TOOL_CALLS,
+  REPLY_TIMEOUT_MS,
+  SPOKEN_LINES,
+  SWITCH_AFTER_UTTERANCES,
+  SWITCH_NOW_WORDS,
+  type ReplyLang,
+} from "./relay-config.ts";
 
 // One Conversation Relay WebSocket = one call. specs/05-voice-call.md
 
 /** Messages Twilio sends us (only the fields we use). */
 export type RelayInbound =
   | { type: "setup"; callSid: string; customParameters?: Record<string, string> }
-  | { type: "prompt"; voicePrompt: string; last?: boolean }
+  | { type: "prompt"; voicePrompt: string; last?: boolean; lang?: string }
   | { type: "interrupt"; utteranceUntilInterrupt: string; durationUntilInterruptMs?: number }
   | { type: "dtmf"; digit: string }
   | { type: "error"; description: string };
 
 /** Messages we send Twilio. */
-export type RelayOutbound = { type: "text"; token: string; last: boolean } | { type: "end"; handoffData?: string };
+export type RelayOutbound = { type: "text"; token: string; last: boolean; lang?: ReplyLang } | { type: "end"; handoffData?: string };
 
 export interface CallStore {
   /** Marks a queued call as in progress if it matches this Twilio call. False if it doesn't. */
   claim(interactionId: string, callSid: string): Promise<boolean>;
-  /** Records that the conversation ended. */
-  finish(interactionId: string): Promise<void>;
+  /** Records that the conversation ended, the language it was in, and the tenant's new saved language if it changed. */
+  finish(interactionId: string, language?: { call: TenantLanguage | null; tenant: TenantLanguage | null }): Promise<void>;
 }
 
 export interface RelaySessionDeps {
@@ -28,8 +39,8 @@ export interface RelaySessionDeps {
   close: () => void;
   log: (msg: string) => void;
   maxCallMs?: number;
-  /** This call's system prompt (tenant facts) and spoken lines, loaded after setup. Phase 5 prompt and English lines if omitted or it fails. */
-  callPrompt?: (interactionId: string) => Promise<{ system: string; lines: SpokenLines; tools?: ToolKit } | null>;
+  /** This call's system prompt (tenant facts), opening language, the tenant's saved language and tools, loaded after setup. Phase 5 prompt in English if omitted or it fails. */
+  callPrompt?: (interactionId: string) => Promise<{ system: string; lang: ReplyLang; language: TenantLanguage; tools?: ToolKit } | null>;
   fillerAfterMs?: number;
   replyTimeoutMs?: number;
   /** Set for unsigned connections: setup must also pass this check (a live call we placed). */
@@ -53,7 +64,11 @@ export class RelaySession {
   private queue: Promise<void> = Promise.resolve();
   private closed = false;
   private system: string | undefined;
-  private lines: SpokenLines = SPOKEN_LINES.en;
+  /** The language replies are spoken in; follows the tenant (specs/08-multilingual.md). */
+  private lang: ReplyLang = "en-IN";
+  private otherLangStreak = 0;
+  private heard: Record<ReplyLang, number> = { "hi-IN": 0, "en-IN": 0 };
+  private savedLanguage: TenantLanguage | undefined;
   private fillers = 0;
   private tools: ToolKit | undefined;
   private toolCalls = 0;
@@ -79,7 +94,10 @@ export class RelaySession {
     const inFlight = this.current;
     inFlight?.controller.abort();
     await inFlight?.done;
-    if (this.interactionId) await this.deps.store.finish(this.interactionId);
+    if (!this.interactionId) return;
+    const outcome = this.savedLanguage ? languageOutcome(this.savedLanguage, this.heard) : undefined;
+    if (outcome?.tenant) this.deps.log(`relay: interaction ${this.interactionId}: tenant's language saved as ${outcome.tenant} (was ${this.savedLanguage})`);
+    await this.deps.store.finish(this.interactionId, outcome);
   }
 
   /** Resolves when the reply in progress (if any) has finished. For tests. */
@@ -102,7 +120,7 @@ export class RelaySession {
 
     switch (msg.type) {
       case "prompt":
-        return this.prompt(msg.voicePrompt);
+        return this.prompt(msg.voicePrompt, msg.lang);
       case "interrupt":
         return this.interrupt(msg.utteranceUntilInterrupt);
       case "error":
@@ -127,7 +145,7 @@ export class RelaySession {
     this.interactionId = interactionId;
     try {
       const prompt = await this.deps.callPrompt?.(interactionId!);
-      if (prompt) ({ system: this.system, lines: this.lines, tools: this.tools } = prompt);
+      if (prompt) ({ system: this.system, lang: this.lang, language: this.savedLanguage, tools: this.tools } = prompt);
     } catch {
       this.deps.log(`relay: couldn't load tenant context for interaction ${interactionId}; using the basic prompt`);
     }
@@ -138,11 +156,12 @@ export class RelaySession {
     }, this.deps.maxCallMs ?? MAX_CALL_MS);
   }
 
-  private async prompt(text: string) {
+  private async prompt(text: string, lang?: string) {
     if (this.ending) return; // goodbye said; the call is about to end
     await this.stopReply();
     const said = text.trim();
     if (!said) return;
+    this.follow(lang, said);
     this.history.push({ role: "user", content: said });
     this.startReply();
   }
@@ -171,7 +190,14 @@ export class RelaySession {
   private startReply() {
     const controller = new AbortController();
     const inFlight: InFlight = { controller, done: Promise.resolve() };
-    const lines = this.lines;
+    const lang = this.lang;
+    const lines = SPOKEN_LINES[lang];
+    // The first token of each reply says which voice speaks it.
+    let tagged = false;
+    const say = (token: string, last: boolean) => {
+      this.deps.send({ type: "text", token, last, ...(tagged ? {} : { lang }) });
+      tagged = true;
+    };
     let started = false;
     let filler = "";
     let timedOut = false;
@@ -180,7 +206,7 @@ export class RelaySession {
     const fillerTimer = setTimeout(() => {
       if (started || controller.signal.aborted) return;
       filler = `${lines.fillers[this.fillers++ % lines.fillers.length]} `;
-      this.deps.send({ type: "text", token: filler, last: false });
+      say(filler, false);
     }, this.deps.fillerAfterMs ?? FILLER_AFTER_MS);
     const timeout = setTimeout(() => {
       if (started || toolRan) return; // once a tool has saved something, let the reply finish
@@ -190,11 +216,11 @@ export class RelaySession {
 
     inFlight.done = (async () => {
       const result = await this.deps.reply(
-        [...this.history],
+        this.withReplyNote(lang),
         controller.signal,
         (token) => {
           started = true;
-          this.deps.send({ type: "text", token, last: false });
+          say(token, false);
         },
         this.system,
         this.tools && this.limitedTools(this.tools, () => (toolRan = true)),
@@ -207,20 +233,20 @@ export class RelaySession {
       const toolsUsed = !!result.turns;
       let said = (toolsUsed ? "" : filler) + (result.finalText ?? result.text);
       if (timedOut) {
-        this.deps.send({ type: "text", token: lines.slow, last: true });
+        say(lines.slow, true);
         said = filler + lines.slow;
       } else if (result.outcome === "aborted") {
         // After a tool round we can't tell which part was heard; drop the tail, the agent can repeat it.
         said = toolsUsed ? "" : (inFlight.heard ?? said);
       } else if (result.outcome === "failed") {
         const line = (said.trim() ? " " : "") + lines.fallback;
-        this.deps.send({ type: "text", token: line, last: true });
+        say(line, true);
         said += line;
       } else if (result.end && !result.text.trim()) {
-        this.deps.send({ type: "text", token: lines.goodbye, last: true });
+        say(lines.goodbye, true);
         said = lines.goodbye;
       } else {
-        this.deps.send({ type: "text", token: "", last: true });
+        say("", true);
       }
 
       if (said.trim()) this.history.push({ role: "assistant", content: said.trim() });
@@ -256,5 +282,27 @@ export class RelaySession {
       this.deps.log(`relay: interaction ${this.interactionId} ended by the agent`);
       this.deps.send({ type: "end", handoffData: JSON.stringify({ reason: "agent_ended" }) });
     }, wait);
+  }
+
+  /** Counts the tenant's language and switches replies on a full sentence, or enough short utterances in a row, in the other one. */
+  private follow(lang: string | undefined, said: string) {
+    const heard: ReplyLang | null = lang?.startsWith("hi") ? "hi-IN" : lang?.startsWith("en") ? "en-IN" : null;
+    if (!heard) return;
+    this.heard[heard]++;
+    this.otherLangStreak = heard === this.lang ? 0 : this.otherLangStreak + 1;
+    const fullSentence = said.split(/\s+/).length >= SWITCH_NOW_WORDS;
+    if (this.otherLangStreak >= SWITCH_AFTER_UTTERANCES || (this.otherLangStreak && fullSentence)) {
+      this.deps.log(`relay: interaction ${this.interactionId} switched to ${heard}`);
+      this.lang = heard;
+      this.otherLangStreak = 0;
+    }
+  }
+
+  /** History for the model, with the reply-language note on the tenant's latest turn (not stored). */
+  private withReplyNote(lang: ReplyLang): History {
+    const history = [...this.history];
+    const last = history.at(-1);
+    if (this.system && last?.role === "user") history[history.length - 1] = { role: "user", content: `${last.content}\n${REPLY_NOTE[lang]}` };
+    return history;
   }
 }

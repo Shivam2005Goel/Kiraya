@@ -1,15 +1,26 @@
-// Conversation Relay settings for English calls. specs/05-voice-call.md
-// Phase 8 adds Hindi/Hinglish and switches the speech model to `multi`.
+// Conversation Relay settings. specs/05-voice-call.md, specs/08-multilingual.md
 
+/** Listening: Deepgram classifies each utterance as Hindi or English (`multi`); `prompt.lang` says which. */
 export const RELAY_CONFIG = {
-  language: "en-IN",
+  transcriptionLanguage: "multi",
   transcriptionProvider: "Deepgram",
   speechModel: "nova-3-general",
-  ttsProvider: "Google",
-  voice: "en-IN-Chirp3-HD-Aoede", // Google's generative Indian-English voice, female (Twilio TTS voice list)
   interruptible: "any",
   welcomeGreetingInterruptible: "any",
+  hints: "rent,kiraya,UPI,Paytm,PhonePe,GPay,advance,balance",
 } as const;
+
+/** Speaking: one female Google voice per language, so Kiran sounds the same in both (Twilio TTS voice list). */
+export const VOICES = {
+  "hi-IN": { ttsProvider: "Google", voice: "hi-IN-Chirp3-HD-Aoede" },
+  "en-IN": { ttsProvider: "Google", voice: "en-IN-Chirp3-HD-Aoede" },
+} as const;
+export type ReplyLang = keyof typeof VOICES;
+
+/** The call switches reply language after this many tenant utterances in a row in the other language... */
+export const SWITCH_AFTER_UTTERANCES = 2;
+/** ...or at once for a full sentence of at least this many words (a lone "okay" doesn't count). */
+export const SWITCH_NOW_WORDS = 4;
 
 /** Spoken as soon as the call connects, so the AI disclosure comes first. */
 export const WELCOME_GREETING_EN =
@@ -32,14 +43,24 @@ export const FILLER_AFTER_MS = 1500;
 /** If still no word after this long, the reply is dropped and the tenant is asked to repeat. */
 export const REPLY_TIMEOUT_MS = 10_000;
 
-/** Per-language lines spoken by code, not the model. `hi` uses the Hinglish lines until phase 8. */
+/** Lines spoken by code, not the model, in the reply language. */
 export const SPOKEN_LINES = {
-  en: { fillers: ["One moment.", "Hmm, okay.", "Sure, just a second."], slow: "Sorry, the line is a bit slow. Could you say that again?", fallback: FALLBACK_LINE_EN, goodbye: "Thank you, have a good day." },
-  hinglish: { fillers: ["Ji, ek second.", "Hmm, achha.", "Ji, bas ek second."], slow: "Maaf kijiye, line thodi slow hai. Kya aap dobara bolenge?", fallback: "Maaf kijiye, main samajh nahi paayi. Landlord aapse baat kar lenge.", goodbye: "Dhanyavaad, aapka din shubh ho." },
-} as const;
+  "en-IN": {
+    fillers: ["One moment.", "Hmm, okay.", "Sure, just a second."],
+    slow: "Sorry, the line is a bit slow. Could you say that again?",
+    fallback: FALLBACK_LINE_EN,
+    goodbye: "Thank you, have a good day.",
+  },
+  "hi-IN": {
+    fillers: ["जी, एक सेकंड।", "हम्म, अच्छा।", "जी, बस एक सेकंड।"],
+    slow: "माफ़ कीजिए, लाइन थोड़ी slow है। क्या आप दोबारा बोलेंगे?",
+    fallback: "माफ़ कीजिए, मैं समझ नहीं पाई। मकान मालिक आपसे बात कर लेंगे।",
+    goodbye: "धन्यवाद, आपका दिन शुभ हो।",
+  },
+} as const satisfies Record<ReplyLang, unknown>;
 /** After end_call, Twilio's `end` waits for the goodbye to be spoken: a rough speaking time, capped. */
 export const END_DELAY_MS = { base: 1000, perChar: 70, max: 6000 };
 /** Tool calls allowed in one call. */
 export const MAX_TOOL_CALLS = 8;
 
-export type SpokenLines = (typeof SPOKEN_LINES)[keyof typeof SPOKEN_LINES];
+export type SpokenLines = (typeof SPOKEN_LINES)[ReplyLang];

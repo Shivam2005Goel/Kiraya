@@ -47,7 +47,9 @@ describe("buildRelayTwiml", () => {
     });
     expect(xml).toContain('<ConversationRelay url="wss://voice.example.com/relay"');
     expect(xml).toContain('welcomeGreeting="Hi &lt;there&gt; &amp; &quot;you&quot;"');
-    expect(xml).toContain('language="en-IN"');
+    expect(xml).toContain('ttsLanguage="en-IN"');
+    expect(xml).toContain('transcriptionLanguage="multi"');
+    expect(xml).toContain('<Language code="hi-IN" ttsProvider="Google" voice="hi-IN-Chirp3-HD-Aoede"/><Language code="en-IN" ttsProvider="Google" voice="en-IN-Chirp3-HD-Aoede"/>');
     expect(xml).toContain('transcriptionProvider="Deepgram"');
     expect(xml).toContain('interruptible="any"');
     expect(xml).toContain('<Parameter name="interactionId" value="11111111-1111-1111-1111-111111111111"/>');

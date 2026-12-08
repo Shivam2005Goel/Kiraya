@@ -20,10 +20,16 @@ export function createCallStore(db: Db): CallStore & { applyTwilioStatus(callSid
       return (data?.length ?? 0) === 1;
     },
 
-    async finish(interactionId) {
+    async finish(interactionId, language) {
       const now = new Date().toISOString();
       await db.from("interactions").update({ status: "completed", ended_at: now }).eq("id", interactionId).eq("status", "in_progress");
       await db.from("interactions").update({ ended_at: now }).eq("id", interactionId).is("ended_at", null);
+      if (language?.call) await db.from("interactions").update({ language: language.call }).eq("id", interactionId);
+      if (language?.tenant) {
+        // specs/08-multilingual.md: the tenant spoke mostly the other language; the landlord can change it back.
+        const { data: row } = await db.from("interactions").select("tenant_id").eq("id", interactionId).maybeSingle();
+        if (row) await db.from("tenants").update({ language: language.tenant }).eq("id", row.tenant_id);
+      }
     },
 
     async applyTwilioStatus(callSid, twilioStatus) {

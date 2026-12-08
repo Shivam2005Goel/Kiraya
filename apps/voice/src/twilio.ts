@@ -1,6 +1,6 @@
 import twilio from "twilio";
 import type { VoiceEnv } from "@kiraya/shared";
-import { RELAY_CONFIG } from "./relay-config.ts";
+import { RELAY_CONFIG, VOICES, type ReplyLang } from "./relay-config.ts";
 
 export type TwilioClient = ReturnType<typeof twilio>;
 
@@ -34,14 +34,17 @@ export function isValidTwilioRequest(authToken: string, signature: string | unde
 const xmlEscape = (s: string) =>
   s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&apos;");
 
-/** TwiML that connects the answered call to our Conversation Relay WebSocket. */
-export function buildRelayTwiml({ wsUrl, interactionId, greeting }: { wsUrl: string; interactionId: string; greeting: string }): string {
-  const attrs: Record<string, string> = { url: wsUrl, welcomeGreeting: greeting, ...RELAY_CONFIG };
-  const attrText = Object.entries(attrs)
-    .map(([k, v]) => `${k}="${xmlEscape(v)}"`)
-    .join(" ");
+/** TwiML that connects the answered call to our Conversation Relay WebSocket. The call opens in `ttsLanguage`; both voices are declared so replies can switch. */
+export function buildRelayTwiml({ wsUrl, interactionId, greeting, ttsLanguage = "en-IN" }: { wsUrl: string; interactionId: string; greeting: string; ttsLanguage?: ReplyLang }): string {
+  const attrs = (o: Record<string, string>) =>
+    Object.entries(o)
+      .map(([k, v]) => `${k}="${xmlEscape(v)}"`)
+      .join(" ");
+  const languages = Object.entries(VOICES).map(([code, v]) => `<Language ${attrs({ code, ...v })}/>`);
   return (
-    `<?xml version="1.0" encoding="UTF-8"?><Response><Connect><ConversationRelay ${attrText}>` +
+    `<?xml version="1.0" encoding="UTF-8"?><Response><Connect>` +
+    `<ConversationRelay ${attrs({ url: wsUrl, welcomeGreeting: greeting, ttsLanguage, ...VOICES[ttsLanguage], ...RELAY_CONFIG })}>` +
+    languages.join("") +
     `<Parameter name="interactionId" value="${xmlEscape(interactionId)}"/>` +
     `</ConversationRelay></Connect></Response>`
   );
