@@ -22,9 +22,9 @@ Status values: **Not written** · **Draft** (written, not yet agreed) · **Appro
 | 8 | Multilingual | [08-multilingual.md](08-multilingual.md) | Built; real-phone test on hold (Conversation Relay not on trial) |
 | 9 | Call records | [09-call-records.md](09-call-records.md) | Built; real-phone test on hold (Conversation Relay not on trial) |
 | 10 | WhatsApp | [10-whatsapp.md](10-whatsapp.md) | Built; Sandbox test from a real phone pending |
-| 11 | Payments | [11-payments.md](11-payments.md) | Built; migration and test-mode payment pending |
-| 12 | Scheduler | [12-scheduler.md](12-scheduler.md) | Built; migration and a real run pending |
-| 13 | Realtime and alerts | [13-realtime-alerts.md](13-realtime-alerts.md) | Built; migration and a live check pending |
+| 11 | Payments | [11-payments.md](11-payments.md) | Built; migration applied, simulated webhook passed; test-mode payment pending |
+| 12 | Scheduler | [12-scheduler.md](12-scheduler.md) | Built; migration applied; a real run pending |
+| 13 | Realtime and alerts | [13-realtime-alerts.md](13-realtime-alerts.md) | Built; migration applied; a live check pending |
 | 14 | Call handling | [14-call-handling.md](14-call-handling.md) | Built; real-phone test on hold (Conversation Relay not on trial) |
 | 15 | Hardening and deployment | [15-hardening-deployment.md](15-hardening-deployment.md) | Code done; deploy needs your accounts (checklist in spec) |
 

@@ -1,6 +1,6 @@
 # 11: Payments
 
-**Status:** Approved 2026-12-08. Built; migration, simulated webhook and test-mode payment pending.
+**Status:** Approved 2026-12-08. Built; migration applied and simulated webhook passed 2026-12-09; test-mode payment pending.
 **Depends on:** [02-database.md](02-database.md), [07-agent-tools.md](07-agent-tools.md), [10-whatsapp.md](10-whatsapp.md)
 
 ## Goal
