@@ -11,5 +11,6 @@ export default defineConfig({
     include: ["apps/*/src/**/*.test.{ts,tsx}", "packages/*/src/**/*.test.ts", "supabase/tests/**/*.test.ts"],
     environment: "node",
     testTimeout: 30_000, // PGlite boots a full Postgres per test file
+    hookTimeout: 30_000, // ...and the first beforeEach runs the migrations
   },
 });

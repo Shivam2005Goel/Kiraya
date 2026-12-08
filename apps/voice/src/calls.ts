@@ -1,4 +1,4 @@
-import { istMinutes, istToday, monthStart, type VoiceEnv } from "@kiraya/shared";
+import { istMinutes, istToday, monthStart, type RentStatus, type VoiceEnv } from "@kiraya/shared";
 import type { Db } from "./db.ts";
 import { CALL_WINDOW_IST } from "./relay-config.ts";
 import { publicUrl, twimlUrl, type TwilioClient } from "./twilio.ts";
@@ -13,7 +13,7 @@ export interface CallableTenant {
 export type CallCheck = { ok: true } | { ok: false; reason: string };
 
 /** Safety checks before any outbound call. Pure, so the scheduler (phase 12) can reuse it. */
-export function checkCallAllowed(tenant: CallableTenant | null, now: Date, hasActiveCall: boolean): CallCheck {
+export function checkCallAllowed(tenant: CallableTenant | null, now: Date, hasActiveCall: boolean, currentStatus?: RentStatus): CallCheck {
   if (!tenant) return { ok: false, reason: "Tenant not found." };
   if (tenant.archived_at) return { ok: false, reason: "Tenant is archived." };
   if (tenant.opted_out_at) return { ok: false, reason: "Contact is paused for this tenant." };
@@ -22,6 +22,8 @@ export function checkCallAllowed(tenant: CallableTenant | null, now: Date, hasAc
     return { ok: false, reason: "Calls are only allowed between 9 AM and 8 PM IST." };
   }
   if (hasActiveCall) return { ok: false, reason: "A call to this tenant is already in progress." };
+  // Payment claimed, dispute or similar: the landlord checks first, so nobody is chased for money they may have paid.
+  if (currentStatus === "needs_check") return { ok: false, reason: "This month's rent needs your check first (Needs check)." };
   return { ok: true };
 }
 
@@ -50,15 +52,15 @@ export async function startCall({ db, twilio, env, now = new Date() }: StartCall
     .in("status", ["queued", "in_progress"]);
   if (activeError) return { ok: false, reason: "Couldn't check for active calls." };
 
-  const check = checkCallAllowed(tenant, now, (count ?? 0) > 0);
-  if (!check.ok) return check;
-
   const { data: cycle } = await db
     .from("rent_cycles")
-    .select("id")
+    .select("id, status")
     .eq("tenant_id", tenantId)
     .eq("period", monthStart(istToday(now)))
     .maybeSingle();
+
+  const check = checkCallAllowed(tenant, now, (count ?? 0) > 0, cycle?.status);
+  if (!check.ok) return check;
 
   const { data: interaction, error: insertError } = await db
     .from("interactions")

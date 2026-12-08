@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import twilio from "twilio";
 import { runServiceChecks } from "./health.ts";
-import { buildServer } from "./server.ts";
+import { buildCallContext } from "./call-context.ts";
+import { buildServer, type CallRoutesOptions } from "./server.ts";
 
 describe("voice server", () => {
   it("GET /health returns ok", async () => {
@@ -119,9 +120,10 @@ describe("TwiML route", () => {
   const id = "11111111-1111-1111-1111-111111111111";
   const params = { CallSid: "CA1", AccountSid: "AC1", CallStatus: "in-progress" };
 
-  async function post(path: string, signedUrl: string | null) {
+  async function post(path: string, signedUrl: string | null, callContext?: CallRoutesOptions["callContext"]) {
     const app = await buildServer({
       calls: {
+        callContext,
         authToken,
         publicVoiceUrl: base,
         reply: async () => ({ outcome: "ok", text: "" }),
@@ -141,7 +143,15 @@ describe("TwiML route", () => {
     expect(res.statusCode).toBe(200);
     expect(res.headers["content-type"]).toContain("text/xml");
     expect(res.body).toContain('<ConversationRelay url="wss://voice.example.com/relay"');
+    expect(res.body).toContain('ttsProvider="Google" voice="en-IN-Chirp3-HD-Aoede"');
     expect(res.body).toContain(`<Parameter name="interactionId" value="${id}"/>`);
+  });
+
+  it("greets the tenant by name, and falls back to the basic greeting if the context fails", async () => {
+    const path = `/twilio/twiml?interactionId=${id}`;
+    const ctx = buildCallContext({ tenant: { name: "Ravi & Co", unit: "1", language: "hinglish" }, landlordName: null, cycles: [], openPromise: null }, new Date());
+    expect((await post(path, `${base}${path}`, async () => ctx)).body).toContain('welcomeGreeting="Hello, kya meri baat Ravi ji se ho rahi hai?"');
+    expect((await post(path, `${base}${path}`, async () => Promise.reject(new Error("db down")))).body).toContain("AI assistant");
   });
 
   it("rejects unsigned requests and signatures for another URL", async () => {

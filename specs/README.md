@@ -17,7 +17,7 @@ Status values: **Not written** · **Draft** (written, not yet agreed) · **Appro
 | 3 | Tenant management | [03-tenant-management.md](03-tenant-management.md) | Approved |
 | 4 | Dashboard home | [04-dashboard-home.md](04-dashboard-home.md) | Approved |
 | 5 | Voice call (English) | [05-voice-call.md](05-voice-call.md) | Built; real-phone test on hold (Conversation Relay not on trial) |
-| 6 | Tenant context | `06-tenant-context.md` | Not written |
+| 6 | Tenant context | [06-tenant-context.md](06-tenant-context.md) | Built; real-phone test on hold (Conversation Relay not on trial) |
 | 7 | Agent tools | `07-agent-tools.md` | Not written |
 | 8 | Multilingual | `08-multilingual.md` | Not written |
 | 9 | Call records | `09-call-records.md` | Not written |

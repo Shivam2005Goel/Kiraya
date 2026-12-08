@@ -1,5 +1,6 @@
 import { EnvError, parseEnv, voiceEnvSchema } from "@kiraya/shared";
 import { createReplyFn } from "./agent.ts";
+import { loadCallContext } from "./call-context.ts";
 import { createCallStore } from "./call-store.ts";
 import { createUnsignedCallVerifier } from "./call-verify.ts";
 import { createServiceClient } from "./db.ts";
@@ -28,6 +29,7 @@ const app = await buildServer({
     publicVoiceUrl: env.PUBLIC_VOICE_URL,
     reply: createReplyFn({ apiKey: env.GEMINI_API_KEY, model: env.GEMINI_MODEL, log: (msg) => app.log.warn(msg) }),
     store: createCallStore(db),
+    callContext: (interactionId) => loadCallContext(db, interactionId),
     verifyUnsignedCall: createUnsignedCallVerifier({ db, twilio: createTwilioClient(env), accountSid: env.TWILIO_ACCOUNT_SID }),
   },
 });

@@ -24,7 +24,15 @@ export type History = Turn[];
 export type ReplyOutcome = "ok" | "aborted" | "failed";
 
 /** Streams one reply. Calls `onToken` for each text delta. Never throws. */
-export type ReplyFn = (history: History, signal: AbortSignal, onToken: (token: string) => void) => Promise<{ outcome: ReplyOutcome; text: string }>;
+export type ReplyFn = (
+  history: History,
+  signal: AbortSignal,
+  onToken: (token: string) => void,
+  systemPrompt?: string,
+) => Promise<{ outcome: ReplyOutcome; text: string }>;
+
+/** Wait before retrying a rate-limited request. */
+export const RETRY_AFTER_MS = 1000;
 
 const GEMINI_BASE = "https://generativelanguage.googleapis.com/v1beta";
 
@@ -56,20 +64,28 @@ export interface GeminiOptions {
 }
 
 export function createReplyFn({ apiKey, model, log, fetchFn = fetch }: GeminiOptions): ReplyFn {
-  return async (history, signal, onToken) => {
+  return async (history, signal, onToken, systemPrompt = SYSTEM_PROMPT_EN) => {
     let text = "";
     let blocked: string | undefined;
     try {
-      const res = await fetchFn(`${GEMINI_BASE}/models/${encodeURIComponent(model)}:streamGenerateContent?alt=sse`, {
-        method: "POST",
-        headers: { "x-goog-api-key": apiKey, "content-type": "application/json" },
-        body: JSON.stringify({
-          systemInstruction: { parts: [{ text: SYSTEM_PROMPT_EN }] },
-          contents: toGeminiContents(history),
-          generationConfig: { maxOutputTokens: 300, thinkingConfig: { thinkingLevel: "minimal" } }, // lowest time to first word
-        }),
-        signal,
-      });
+      const request = () =>
+        fetchFn(`${GEMINI_BASE}/models/${encodeURIComponent(model)}:streamGenerateContent?alt=sse`, {
+          method: "POST",
+          headers: { "x-goog-api-key": apiKey, "content-type": "application/json" },
+          body: JSON.stringify({
+            systemInstruction: { parts: [{ text: systemPrompt }] },
+            contents: toGeminiContents(history),
+            generationConfig: { maxOutputTokens: 120, thinkingConfig: { thinkingLevel: "minimal" } }, // lowest time to first word
+          }),
+          signal,
+        });
+      let res = await request();
+      // Free-tier rate limit (HTTP 429): one quick retry; the session's filler covers the wait.
+      if (res.status === 429 && !signal.aborted) {
+        await res.body?.cancel();
+        await new Promise((resolve) => setTimeout(resolve, RETRY_AFTER_MS));
+        if (!signal.aborted) res = await request();
+      }
       if (!res.ok || !res.body) {
         log?.(`reply failed: HTTP ${res.status}`);
         return { outcome: "failed", text };

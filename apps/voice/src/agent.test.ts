@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest";
-import { createReplyFn, toGeminiContents } from "./agent.ts";
+import { describe, expect, it, vi } from "vitest";
+import { createReplyFn, RETRY_AFTER_MS, toGeminiContents } from "./agent.ts";
 
 /** A fake fetch that streams the given SSE chunks (split oddly, to test buffering). */
 function sseFetch(chunks: object[], status = 200, seen?: { url?: string; body?: unknown }): typeof fetch {
@@ -54,10 +54,29 @@ describe("createReplyFn (Gemini)", () => {
 
   it("fails on HTTP errors, blocks and empty replies", async () => {
     const run = (f: typeof fetch) => createReplyFn({ apiKey: "k", model: "m", fetchFn: f })(history, new AbortController().signal, () => {});
-    expect((await run(sseFetch([], 429))).outcome).toBe("failed");
+    expect((await run(sseFetch([], 500))).outcome).toBe("failed");
     expect((await run(sseFetch([{ promptFeedback: { blockReason: "SAFETY" } }]))).outcome).toBe("failed");
     expect((await run(sseFetch([part("Partial"), { candidates: [{ finishReason: "SAFETY" }] }]))).outcome).toBe("failed");
     expect((await run(sseFetch([{ candidates: [{ finishReason: "STOP" }] }]))).outcome).toBe("failed");
+  });
+
+  it("retries once after a rate limit (429), then gives up", async () => {
+    vi.useFakeTimers();
+    try {
+      let calls = 0;
+      const limitedOnce = (async (...args: Parameters<typeof fetch>) => (calls++ === 0 ? sseFetch([], 429) : sseFetch([part("Ji.")]))(...args)) as typeof fetch;
+      const run = (f: typeof fetch) => createReplyFn({ apiKey: "k", model: "m", fetchFn: f })(history, new AbortController().signal, () => {});
+      const first = run(limitedOnce);
+      await vi.advanceTimersByTimeAsync(RETRY_AFTER_MS);
+      expect(await first).toEqual({ outcome: "ok", text: "Ji." });
+      expect(calls).toBe(2);
+
+      const always = run(sseFetch([], 429));
+      await vi.advanceTimersByTimeAsync(RETRY_AFTER_MS);
+      expect((await always).outcome).toBe("failed");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("reports aborted when cancelled", async () => {

@@ -31,6 +31,11 @@ describe("checkCallAllowed", () => {
   it("refuses a second call while one is active", () => {
     expect(checkCallAllowed(active, at("10:00"), true).ok).toBe(false);
   });
+
+  it("refuses a tenant whose rent needs the landlord's check, allows the other statuses", () => {
+    expect(checkCallAllowed(active, at("10:00"), false, "needs_check").ok).toBe(false);
+    for (const status of ["pending", "overdue", "partly_paid", "promised", "paid"] as const) expect(checkCallAllowed(active, at("10:00"), false, status).ok).toBe(true);
+  });
 });
 
 describe("buildRelayTwiml", () => {

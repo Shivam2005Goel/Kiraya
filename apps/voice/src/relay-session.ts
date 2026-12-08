@@ -1,5 +1,5 @@
 import type { History, ReplyFn } from "./agent.ts";
-import { FALLBACK_LINE_EN, MAX_CALL_MS } from "./relay-config.ts";
+import { FILLER_AFTER_MS, MAX_CALL_MS, REPLY_TIMEOUT_MS, SPOKEN_LINES, type SpokenLines } from "./relay-config.ts";
 
 // One Conversation Relay WebSocket = one call. specs/05-voice-call.md
 
@@ -28,6 +28,10 @@ export interface RelaySessionDeps {
   close: () => void;
   log: (msg: string) => void;
   maxCallMs?: number;
+  /** This call's system prompt (tenant facts) and spoken lines, loaded after setup. Phase 5 prompt and English lines if omitted or it fails. */
+  callPrompt?: (interactionId: string) => Promise<{ system: string; lines: SpokenLines } | null>;
+  fillerAfterMs?: number;
+  replyTimeoutMs?: number;
   /** Set for unsigned connections: setup must also pass this check (a live call we placed). */
   verifyUnsigned?: (interactionId: string, callSid: string) => Promise<boolean>;
 }
@@ -48,6 +52,9 @@ export class RelaySession {
   private timer: ReturnType<typeof setTimeout> | undefined;
   private queue: Promise<void> = Promise.resolve();
   private closed = false;
+  private system: string | undefined;
+  private lines: SpokenLines = SPOKEN_LINES.en;
+  private fillers = 0;
 
   constructor(private readonly deps: RelaySessionDeps) {}
 
@@ -113,6 +120,12 @@ export class RelaySession {
       return;
     }
     this.interactionId = interactionId;
+    try {
+      const prompt = await this.deps.callPrompt?.(interactionId!);
+      if (prompt) ({ system: this.system, lines: this.lines } = prompt);
+    } catch {
+      this.deps.log(`relay: couldn't load tenant context for interaction ${interactionId}; using the basic prompt`);
+    }
     this.deps.log(`relay: call ${msg.callSid} connected (interaction ${interactionId})`);
     this.timer = setTimeout(() => {
       this.deps.log(`relay: interaction ${interactionId} hit the ${Math.round((this.deps.maxCallMs ?? MAX_CALL_MS) / 1000)}s cap`);
@@ -152,18 +165,45 @@ export class RelaySession {
   private startReply() {
     const controller = new AbortController();
     const inFlight: InFlight = { controller, done: Promise.resolve() };
-    inFlight.done = (async () => {
-      const result = await this.deps.reply([...this.history], controller.signal, (token) => {
-        this.deps.send({ type: "text", token, last: false });
-      });
+    const lines = this.lines;
+    let started = false;
+    let filler = "";
+    let timedOut = false;
+    // Gemini can be slow to start: say a short filler instead of going silent, and give up if it's stuck.
+    const fillerTimer = setTimeout(() => {
+      if (started || controller.signal.aborted) return;
+      filler = `${lines.fillers[this.fillers++ % lines.fillers.length]} `;
+      this.deps.send({ type: "text", token: filler, last: false });
+    }, this.deps.fillerAfterMs ?? FILLER_AFTER_MS);
+    const timeout = setTimeout(() => {
+      if (started) return;
+      timedOut = true;
+      controller.abort();
+    }, this.deps.replyTimeoutMs ?? REPLY_TIMEOUT_MS);
 
-      let said = result.text;
-      if (result.outcome === "aborted") {
-        said = inFlight.heard ?? result.text;
+    inFlight.done = (async () => {
+      const result = await this.deps.reply(
+        [...this.history],
+        controller.signal,
+        (token) => {
+          started = true;
+          this.deps.send({ type: "text", token, last: false });
+        },
+        this.system,
+      );
+      clearTimeout(fillerTimer);
+      clearTimeout(timeout);
+
+      let said = filler + result.text;
+      if (timedOut) {
+        this.deps.send({ type: "text", token: lines.slow, last: true });
+        said = filler + lines.slow;
+      } else if (result.outcome === "aborted") {
+        said = inFlight.heard ?? said;
       } else if (result.outcome === "failed") {
-        const line = (result.text ? " " : "") + FALLBACK_LINE_EN;
+        const line = (said.trim() ? " " : "") + lines.fallback;
         this.deps.send({ type: "text", token: line, last: true });
-        said = result.text + line;
+        said += line;
       } else {
         this.deps.send({ type: "text", token: "", last: true });
       }

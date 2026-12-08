@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ReplyFn } from "./agent.ts";
-import { FALLBACK_LINE_EN } from "./relay-config.ts";
-import { RelaySession, type CallStore, type RelayOutbound } from "./relay-session.ts";
+import { FALLBACK_LINE_EN, SPOKEN_LINES } from "./relay-config.ts";
+import { RelaySession, type CallStore, type RelayOutbound, type RelaySessionDeps } from "./relay-session.ts";
 
 const ID = "11111111-1111-1111-1111-111111111111";
 const setup = (interactionId = ID, callSid = "CA1") => JSON.stringify({ type: "setup", callSid, customParameters: { interactionId } });
@@ -29,7 +29,7 @@ function scriptedReply(script: { tokens?: string[]; hang?: boolean; outcome?: "o
   return fn;
 }
 
-function makeSession(reply: ReplyFn, store: Partial<CallStore> = {}, maxCallMs?: number) {
+function makeSession(reply: ReplyFn, store: Partial<CallStore> = {}, maxCallMs?: number, callPrompt?: RelaySessionDeps["callPrompt"]) {
   const sent: RelayOutbound[] = [];
   const close = vi.fn();
   const finish = vi.fn(async () => {});
@@ -40,6 +40,7 @@ function makeSession(reply: ReplyFn, store: Partial<CallStore> = {}, maxCallMs?:
     close,
     log: () => {},
     maxCallMs,
+    callPrompt,
   });
   return { session, sent, close, finish };
 }
@@ -51,6 +52,44 @@ afterEach(() => {
 });
 
 describe("RelaySession", () => {
+  it("gives the reply this call's system prompt, or the basic one if loading fails", async () => {
+    const seen: (string | undefined)[] = [];
+    const reply: ReplyFn = async (_h, _s, _t, system) => (seen.push(system), { outcome: "ok", text: "Ji." });
+    const loads: RelaySessionDeps["callPrompt"][] = [async () => ({ system: "TENANT PROMPT", lines: SPOKEN_LINES.hinglish }), async () => Promise.reject(new Error("db down"))];
+    for (const load of loads) {
+      const { session } = makeSession(reply, {}, undefined, load);
+      await session.receive(setup());
+      await session.receive(prompt("Haan ji bataiye"));
+      await session.idle();
+    }
+    expect(seen).toEqual(["TENANT PROMPT", undefined]);
+  });
+
+  it("says a filler when the reply is slow to start, and gives up politely if it's stuck", async () => {
+    vi.useFakeTimers();
+    const hinglish: RelaySessionDeps["callPrompt"] = async () => ({ system: "P", lines: SPOKEN_LINES.hinglish });
+    const { session, sent } = makeSession(scriptedReply([{ hang: true }, { tokens: ["Ji."] }]), {}, 600_000, hinglish);
+    await session.receive(setup());
+    await session.receive(prompt("Kitna baaki hai?"));
+    await vi.advanceTimersByTimeAsync(1499);
+    expect(texts(sent)).toEqual([]);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(texts(sent)).toEqual([{ type: "text", token: "Ji, ek second. ", last: false }]);
+    await vi.advanceTimersByTimeAsync(8500);
+    await session.idle();
+    expect(texts(sent).at(-1)).toEqual({ type: "text", token: SPOKEN_LINES.hinglish.slow, last: true });
+    expect(session.history.at(-1)).toEqual({ role: "assistant", content: `Ji, ek second. ${SPOKEN_LINES.hinglish.slow}` });
+
+    // A fast reply gets no filler, and the next filler would be a different one.
+    sent.length = 0;
+    await session.receive(prompt("Hello?"));
+    await session.idle();
+    expect(texts(sent)).toEqual([
+      { type: "text", token: "Ji.", last: false },
+      { type: "text", token: "", last: true },
+    ]);
+  });
+
   it("streams reply tokens in order, then last:true", async () => {
     const { session, sent } = makeSession(scriptedReply([{ tokens: ["Hello", " there", "."] }]));
     await session.receive(setup());

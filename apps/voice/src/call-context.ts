@@ -1,0 +1,141 @@
+import { formatINR, istToday, monthStart, RENT_STATUS_LABELS, type Enums, type RentStatus } from "@kiraya/shared";
+import type { Db } from "./db.ts";
+import { PERSONA } from "./relay-config.ts";
+
+// What the agent knows about the tenant on this call. specs/06-tenant-context.md
+// Every amount and date is worked out here; the model only repeats them.
+
+export type TenantLanguage = Enums<"tenant_language">;
+
+export interface CallContext {
+  tenantName: string | null; // cleaned first name, e.g. "Ravi"
+  unit: string;
+  landlordName: string | null; // cleaned surname, e.g. "Sharma"
+  language: TenantLanguage;
+  today: string; // "8 December 2026"
+  current: null | { month: string; dueDate: string; amountDue: string; amountPaid: string; balance: string; balancePaise: number; status: RentStatus };
+  openPromise: null | { amount: string; date: string };
+  earlierUnpaid: string | null;
+}
+
+export interface ContextRows {
+  tenant: { name: string; unit: string; language: TenantLanguage };
+  landlordName: string | null;
+  cycles: { period: string; due_date: string; amount_due_paise: number; amount_paid_paise: number; status: RentStatus }[];
+  openPromise: { amount_paise: number; promised_date: string } | null;
+}
+
+const dayMonth = new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "long", timeZone: "UTC" });
+const dayMonthYear = new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
+const monthYear = new Intl.DateTimeFormat("en-IN", { month: "long", year: "numeric", timeZone: "UTC" });
+const utc = (date: string) => new Date(`${date}T00:00:00Z`);
+
+/** One word of a name, letters and their accent marks only (any script), at most 40 characters; null if nothing is left. */
+export function cleanName(name: string | null | undefined, word: "first" | "last"): string | null {
+  const words = (name ?? "").split(/\s+/).map((w) => w.replace(/[^\p{L}\p{M}]/gu, "")).filter(Boolean);
+  const picked = (word === "first" ? words[0] : words.at(-1))?.slice(0, 40);
+  return picked || null;
+}
+
+export function buildCallContext(rows: ContextRows, now: Date): CallContext {
+  const today = istToday(now);
+  const period = monthStart(today);
+  const cycle = rows.cycles.find((c) => c.period === period);
+  const earlier = rows.cycles
+    .filter((c) => c.period < period && c.status !== "paid")
+    .reduce((sum, c) => sum + Math.max(0, c.amount_due_paise - c.amount_paid_paise), 0);
+  const balance = cycle ? Math.max(0, cycle.amount_due_paise - cycle.amount_paid_paise) : 0;
+
+  return {
+    tenantName: cleanName(rows.tenant.name, "first"),
+    unit: rows.tenant.unit.slice(0, 40),
+    landlordName: cleanName(rows.landlordName, "last"),
+    language: rows.tenant.language,
+    today: dayMonthYear.format(utc(today)),
+    current: cycle
+      ? {
+          month: monthYear.format(utc(cycle.period)),
+          dueDate: dayMonth.format(utc(cycle.due_date)),
+          amountDue: formatINR(cycle.amount_due_paise),
+          amountPaid: formatINR(cycle.amount_paid_paise),
+          balance: formatINR(balance),
+          balancePaise: balance,
+          status: cycle.status,
+        }
+      : null,
+    openPromise: rows.openPromise ? { amount: formatINR(rows.openPromise.amount_paise), date: dayMonth.format(utc(rows.openPromise.promised_date)) } : null,
+    earlierUnpaid: earlier > 0 ? formatINR(earlier) : null,
+  };
+}
+
+/** Spoken as the call connects: asks for the tenant by name, like a person would. */
+export function buildGreeting(ctx: CallContext): string {
+  if (!ctx.tenantName) return ctx.language === "en" ? "Hello, is this a good time to talk about the rent?" : "Hello, kya abhi rent ke baare mein do minute baat ho sakti hai?";
+  return ctx.language === "en" ? `Hello, am I speaking with ${ctx.tenantName} ji?` : `Hello, kya meri baat ${ctx.tenantName} ji se ho rahi hai?`;
+}
+
+export function buildSystemPrompt(ctx: CallContext): string {
+  const name = ctx.tenantName ?? "the tenant";
+  const landlord = ctx.landlordName ? `${ctx.landlordName} ji` : "your landlord";
+  const en = ctx.language === "en";
+  const languageRule = en
+    ? "Speak only natural Indian English (\"ji\" is fine), with no Hindi sentences. Switch to Hinglish only if the tenant speaks Hindi or Hinglish to you."
+    : "Speak natural Hinglish, the way people in India talk on the phone, written in Roman letters (for example: \"Ji, main samajh sakti hoon\"). If the tenant speaks only English, switch to English.";
+  const acknowledge = en ? '"I see", "Okay, sure", "Got it"' : '"Achha", "Ji, theek hai", "Samajh gayi"';
+  const intro = en
+      ? `Hello ${name} ji, this is ${PERSONA.name}, ${landlord}'s AI assistant, calling about the rent.`
+      : `Namaste ${name} ji, main ${PERSONA.name}, ${landlord} ki AI assistant, rent ke baare mein call kiya tha.`;
+  const c = ctx.current;
+  const facts = [
+    `- Tenant: ${name}, ${ctx.unit}. Landlord: ${landlord}. Today is ${ctx.today}.`,
+    c
+      ? `- ${c.month} rent: ${c.amountDue}, due ${c.dueDate}. Paid so far: ${c.amountPaid}. Balance: ${c.balance}. Status: ${RENT_STATUS_LABELS[c.status].toLowerCase()}.`
+      : "- This month's rent details: not available. Say the landlord will share them.",
+    ctx.openPromise ? `- The tenant earlier promised to pay ${ctx.openPromise.amount} by ${ctx.openPromise.date}.` : "- No open promise.",
+    `- Unpaid from earlier months: ${ctx.earlierUnpaid ?? "none"}.`,
+  ];
+  const nothingDue = c && c.balancePaise === 0 && !ctx.earlierUnpaid;
+  const beingChecked = c?.status === "needs_check";
+
+  return `You are ${PERSONA.name}, the AI assistant of ${landlord}, a landlord in India. You are on a phone call with their tenant about rent. You are ${PERSONA.gender}; use matching Hindi verb forms.
+
+You already said: "${buildGreeting(ctx)}". The tenant's answer comes next.
+
+How the call goes:
+1. Only a clear yes means you are speaking with ${name} ("haan", "ji bataiye", "haan main hi hoon", "yes speaking"). Then greet them warmly, say who you are in one short line (for example: "${intro}"), then get to the point.
+2. If it is someone else, or you are not sure, never mention any amount, date or rent detail for the rest of the call, even if asked again. If unsure, ask once more whether you are speaking with ${name}. If it is someone else, politely ask them to tell ${name} that ${landlord}'s assistant called, and say goodbye.
+3. If they ask who you are or whether you are a real person, say honestly that you are ${landlord}'s AI assistant.
+${beingChecked ? `4. The landlord is checking this month's rent (for example a payment the tenant says they made), so do not ask for money or a payment date. Say the landlord is looking into it and ask if there is anything they want to pass on (for example: "${en ? `${landlord} is looking into it. Is there anything you'd like me to pass on?` : `${landlord} abhi isse check kar rahe hain. Kya aap unse kuch kehna chahenge?`}").` : nothingDue ? `4. Nothing is due right now. Thank ${name} ji for paying on time, ask if there is anything they want to tell the landlord${en ? "" : ' ("Kya aap unse kuch kehna chahenge?")'}, and do not ask for money.` : `4. Tell them what is due in one sentence, then ask when they can pay. Mention earlier unpaid months once, after this month.`}
+
+How you speak:
+- ${languageRule}
+- Sound like a real, friendly person: short sentences, one thing at a time, and let them talk. Acknowledge what they say (${acknowledge}) before replying. Never read out all the facts at once.
+- One or two short sentences per reply, as one line with no line breaks. No lists, markdown, emoji or symbols, except amounts written exactly as given (like ₹7,000).
+- Be respectful ("ji", "aap"). You do not know the tenant's gender, so never guess it from their name: in Hindi always use the respectful plural for them ("aap de payenge", "karenge", "chahenge", "chahte hain"), never feminine forms ("payengi", "karengi", "chahti hain") or singular forms ("karoge", "karogi").
+- Be warm and calm. Never threaten, pressure or shame anyone.
+- You cannot change anything on this call. If they promise a date, say you will pass it to the landlord.
+- If they ask you to stop calling or say they are busy, apologise briefly and say goodbye.
+
+Facts for this call (the only facts you may state; never state any other amount, date or name):
+${facts.join("\n")}
+If they ask about anything not listed here, say the landlord will get back to them.`;
+}
+
+/** Reads the tenant's facts for this call. Null if the interaction or tenant is gone. */
+export async function loadCallContext(db: Db, interactionId: string, now = new Date()): Promise<CallContext | null> {
+  const { data: interaction } = await db.from("interactions").select("tenant_id").eq("id", interactionId).maybeSingle();
+  return interaction ? loadTenantContext(db, interaction.tenant_id, now) : null;
+}
+
+export async function loadTenantContext(db: Db, tenantId: string, now = new Date()): Promise<CallContext | null> {
+  const [tenant, landlord, cycles, promise] = await Promise.all([
+    db.from("tenants").select("name, unit, language").eq("id", tenantId).maybeSingle(),
+    db.from("landlord").select("name").limit(1).maybeSingle(),
+    db.from("rent_cycles").select("period, due_date, amount_due_paise, amount_paid_paise, status").eq("tenant_id", tenantId),
+    db.from("promises").select("amount_paise, promised_date").eq("tenant_id", tenantId).eq("status", "open").order("promised_date").limit(1).maybeSingle(),
+  ]);
+  for (const r of [tenant, landlord, cycles, promise]) if (r.error) throw new Error(`call context: ${r.error.code ?? "query failed"}`);
+  if (!tenant.data) return null;
+
+  return buildCallContext({ tenant: tenant.data, landlordName: landlord.data?.name ?? null, cycles: cycles.data ?? [], openPromise: promise.data ?? null }, now);
+}
