@@ -21,6 +21,7 @@ export type PaymentRow = {
   amount_paise: number;
   source: "razorpay" | "manual";
   note: string | null;
+  razorpay_payment_id?: string | null;
   paid_at: string;
   period: string | null;
 };
@@ -38,7 +39,7 @@ export function PaymentsList({ tenantId, payments }: { tenantId: string; payment
               {p.period ? <span className="font-normal text-muted-foreground"> · {formatMonth(p.period)}</span> : null}
             </p>
             <p className="truncate text-muted-foreground">
-              {formatDate(istToday(new Date(p.paid_at)))} · {p.source === "razorpay" ? "Online (Razorpay)" : p.note || "Cash"}
+              {formatDate(istToday(new Date(p.paid_at)))} · {p.source === "razorpay" ? `Razorpay${p.razorpay_payment_id ? ` · ${p.razorpay_payment_id}` : ""}` : p.note || "Cash"}
             </p>
           </div>
           {p.source === "manual" ? <DeletePayment tenantId={tenantId} payment={p} /> : null}

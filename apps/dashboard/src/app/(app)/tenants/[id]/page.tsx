@@ -7,11 +7,13 @@ import { StatusBadge } from "@/components/status-badge";
 import { buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { requireLandlord } from "@/lib/auth.ts";
-import { loadReminder } from "@/lib/reminder.ts";
+import { linkCheckFor, reminderFor } from "@kiraya/shared";
+import { loadReminderRows, razorpayCreds } from "@/lib/reminder.ts";
 import { CallsList } from "./calls-list";
 import { IssuesList } from "./issues-list";
 import { MessagesList } from "./messages-list";
 import { PaymentDrawer } from "./payment-drawer";
+import { PaymentLink } from "./payment-link";
 import { PaymentsList } from "./payments-list";
 import { ReminderDrawer } from "./reminder-drawer";
 import { TenantActions } from "./tenant-actions";
@@ -23,7 +25,7 @@ export default async function TenantPage({ params }: { params: Promise<{ id: str
   if (!z.uuid().safeParse(id).success) notFound();
 
   const { supabase } = await requireLandlord();
-  const [{ data: t }, { data: allCycles }, { data: paymentRows }, { data: promises }, { data: issues }, { data: calls }, { data: messageRows }, reminder] = await Promise.all([
+  const [{ data: t }, { data: allCycles }, { data: paymentRows }, { data: promises }, { data: issues }, { data: calls }, { data: messageRows }, reminderRows, { data: links }] = await Promise.all([
     supabase.from("tenants").select("*").eq("id", id).maybeSingle(),
     supabase
       .from("rent_cycles")
@@ -32,7 +34,7 @@ export default async function TenantPage({ params }: { params: Promise<{ id: str
       .order("period", { ascending: false }),
     supabase
       .from("payments")
-      .select("id, rent_cycle_id, amount_paise, source, note, paid_at")
+      .select("id, rent_cycle_id, amount_paise, source, note, paid_at, razorpay_payment_id")
       .eq("tenant_id", id)
       .order("paid_at", { ascending: false })
       .limit(20),
@@ -57,16 +59,28 @@ export default async function TenantPage({ params }: { params: Promise<{ id: str
       .eq("channel", "whatsapp")
       .order("created_at", { ascending: false })
       .limit(20),
-    loadReminder(supabase, id),
+    loadReminderRows(supabase, id),
+    supabase
+      .from("payment_links")
+      .select("rent_cycle_id, short_url, amount_paise, amount_paid_paise, status, expires_at")
+      .eq("tenant_id", id)
+      .in("status", ["created", "partially_paid"])
+      .order("created_at", { ascending: false })
+      .limit(5),
   ]);
   if (!t) notFound();
 
+  const now = new Date();
+  const reminder = reminderRows ? reminderFor(reminderRows, now) : { ok: false as const, reason: "Tenant not found." };
+  const linkCheck = reminderRows ? linkCheckFor(reminderRows, now) : { ok: false as const, reason: "Tenant not found." };
+  const paymentsOn = razorpayCreds() !== null;
   const today = istToday();
   const thisMonth = monthStart(today);
   const cycles = allCycles ?? [];
   const current = cycles.find((c) => c.period === thisMonth);
   const history = cycles.slice(0, 12);
   const promise = current ? promises?.find((p) => p.rent_cycle_id === current.id) : undefined;
+  const openLink = current ? links?.find((l) => l.rent_cycle_id === current.id && Date.parse(l.expires_at) > now.getTime()) : undefined;
   const openCycles = cycles
     .filter((c) => c.amount_paid_paise < c.amount_due_paise)
     .map((c) => ({ id: c.id, period: c.period, balance: c.amount_due_paise - c.amount_paid_paise }))
@@ -137,7 +151,8 @@ export default async function TenantPage({ params }: { params: Promise<{ id: str
 
       <div className="grid gap-2">
         {openCycles.length ? <PaymentDrawer tenantId={t.id} cycles={openCycles} today={today} /> : null}
-        <ReminderDrawer tenantId={t.id} preview={reminder.ok ? reminder.text : null} reason={reminder.ok ? null : reminder.reason} />
+        <ReminderDrawer tenantId={t.id} preview={reminder.ok ? reminder.text : null} reason={reminder.ok ? null : reminder.reason} withLink={paymentsOn} />
+        {paymentsOn ? <PaymentLink tenantId={t.id} link={openLink ?? null} blocked={linkCheck.ok ? null : linkCheck.reason} /> : null}
         <Link href={`/tenants/${t.id}/edit`} className={buttonVariants({ variant: "outline", size: "lg", className: "h-11 w-full" })}>
           Edit details
         </Link>

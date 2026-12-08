@@ -6,6 +6,7 @@ import { publicUrl, twimlUrl, type TwilioClient } from "./twilio.ts";
 // specs/05-voice-call.md
 
 export interface CallableTenant {
+  is_demo: boolean;
   archived_at: string | null;
   opted_out_at: string | null;
 }
@@ -15,6 +16,7 @@ export type CallCheck = { ok: true } | { ok: false; reason: string };
 /** Safety checks before any outbound call. Pure, so the scheduler (phase 12) can reuse it. */
 export function checkCallAllowed(tenant: CallableTenant | null, now: Date, hasActiveCall: boolean, currentStatus?: RentStatus): CallCheck {
   if (!tenant) return { ok: false, reason: "Tenant not found." };
+  if (tenant.is_demo) return { ok: false, reason: "Demo tenants are never called." };
   if (tenant.archived_at) return { ok: false, reason: "Tenant is archived." };
   if (tenant.opted_out_at) return { ok: false, reason: "Contact is paused for this tenant." };
   const minutes = istMinutes(now);
@@ -39,7 +41,7 @@ export type StartCallResult = { ok: true; interactionId: string; callSid: string
 export async function startCall({ db, twilio, env, now = new Date() }: StartCallDeps, tenantId: string): Promise<StartCallResult> {
   const { data: tenant, error } = await db
     .from("tenants")
-    .select("id, phone, language, archived_at, opted_out_at")
+    .select("id, phone, language, is_demo, archived_at, opted_out_at")
     .eq("id", tenantId)
     .maybeSingle();
   if (error) return { ok: false, reason: "Couldn't load the tenant." };
@@ -79,6 +81,10 @@ export async function startCall({ db, twilio, env, now = new Date() }: StartCall
       statusCallback: publicUrl(env.PUBLIC_VOICE_URL, "/twilio/call-status"),
       statusCallbackEvent: ["initiated", "ringing", "answered", "completed"],
       record: true, // played back through the dashboard (specs/09-call-records.md)
+      // Voicemail detection in the background, so the greeting isn't delayed (specs/14-call-handling.md).
+      machineDetection: "Enable",
+      asyncAmd: "true",
+      asyncAmdStatusCallback: publicUrl(env.PUBLIC_VOICE_URL, "/twilio/amd"),
     });
     await db.from("interactions").update({ twilio_sid: call.sid }).eq("id", interaction.id);
     return { ok: true, interactionId: interaction.id, callSid: call.sid };

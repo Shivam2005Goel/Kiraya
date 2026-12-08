@@ -43,4 +43,12 @@ describe("createUnsignedCallVerifier", () => {
     expect(await fakes(queued, { ...live, accountSid: "AC-other" })(ID, SID)).toBe(false);
     expect(await fakes(queued, new Error("404"))(ID, SID)).toBe(false);
   });
+
+  it("after setup (transfer callbacks), accepts a connected call but still needs the same SID and a live call", async () => {
+    const connectedRow = { ...queued, status: "completed" };
+    expect(await fakes(connectedRow, live)(ID, SID, ACCOUNT, true)).toBe(true);
+    expect(await fakes(connectedRow, live)(ID, SID, ACCOUNT)).toBe(false);
+    expect(await fakes({ ...connectedRow, twilio_sid: "CA" + "d".repeat(32) }, live)(ID, SID, ACCOUNT, true)).toBe(false);
+    expect(await fakes(connectedRow, { ...live, status: "completed" })(ID, SID, ACCOUNT, true)).toBe(false);
+  });
 });

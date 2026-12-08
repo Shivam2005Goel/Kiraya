@@ -29,8 +29,8 @@ export type ReplyOutcome = "ok" | "aborted" | "failed";
 
 export interface ToolResult {
   response: Record<string, unknown>;
-  /** The call should end once the goodbye has been spoken. */
-  end?: boolean;
+  /** The call should end once the goodbye has been spoken; "transfer" puts it through to the landlord (specs/14-call-handling.md). */
+  end?: boolean | "transfer";
   /** What happened, for the landlord's transcript ("Promise saved: ₹7,000 by Friday, 11 December"). */
   note?: string;
 }
@@ -46,7 +46,7 @@ export interface ReplyResult {
   /** Set only when tools ran: the tool turns to keep in history, and the text spoken after the last one. */
   turns?: Turn[];
   finalText?: string;
-  end?: boolean;
+  end?: boolean | "transfer";
 }
 
 /** Streams one reply. Calls `onToken` for each text delta and runs any tools in between. Never throws. */
@@ -112,7 +112,7 @@ export function createReplyFn({ apiKey, model, log, fetchFn = fetch }: GeminiOpt
     let text = "";
     let roundText = "";
     const turns: Turn[] = [];
-    let end = false;
+    let end: boolean | "transfer" = false;
     const result = (outcome: ReplyOutcome): ReplyResult =>
       turns.length ? { outcome, text, turns, finalText: roundText, ...(end ? { end } : {}) } : { outcome, text };
 
@@ -185,7 +185,7 @@ export function createReplyFn({ apiKey, model, log, fetchFn = fetch }: GeminiOpt
         const responses: GeminiPart[] = [];
         for (const { functionCall: call } of calls) {
           const out = await tools!.run(call!.name, call!.args ?? {});
-          end ||= !!out.end;
+          end ||= out.end ?? false;
           responses.push({ functionResponse: { name: call!.name, response: out.response, ...(call!.id ? { id: call!.id } : {}) } });
         }
         turns.push({ role: "tool_result", parts: responses });

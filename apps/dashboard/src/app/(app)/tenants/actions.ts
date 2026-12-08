@@ -5,6 +5,10 @@ import {
   paidAtFromDate,
   parseManualPayment,
   parseTenantForm,
+  formatINR,
+  linkCheckFor,
+  linkMessage,
+  payLine,
   sendWhatsApp,
   type ManualPaymentErrors,
   type TenantFieldErrors,
@@ -14,7 +18,7 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 import { requireLandlord } from "@/lib/auth.ts";
 import { getEnv } from "@/lib/env.ts";
-import { loadReminder } from "@/lib/reminder.ts";
+import { loadReminder, loadReminderRows, paymentLinkFor, razorpayCreds } from "@/lib/reminder.ts";
 
 export type TenantFormState = {
   errors?: TenantFieldErrors;
@@ -105,6 +109,7 @@ export async function resolveIssue(tenantId: string, issueId: string): Promise<A
 
   revalidatePath("/");
   revalidatePath(`/tenants/${tenantId}`);
+  revalidatePath("/alerts");
   return { ok: true };
 }
 
@@ -220,31 +225,52 @@ export async function deleteTenant(id: string, confirmName: string): Promise<Act
   redirect("/?saved=deleted");
 }
 
-/** Sends this month's WhatsApp reminder now (specs/10-whatsapp.md). The text is rebuilt here, never taken from the browser. */
-export async function sendReminder(tenantId: string): Promise<ActionResult> {
-  const { supabase } = await requireLandlord();
-  if (!uuid.safeParse(tenantId).success) return { ok: false, error: "Tenant not found" };
-
-  const reminder = await loadReminder(supabase, tenantId);
-  if (!reminder.ok) return { ok: false, error: reminder.reason };
-
+/** Sends a WhatsApp message and logs it on the tenant's conversation. */
+async function sendAndLog(supabase: Awaited<ReturnType<typeof requireLandlord>>["supabase"], tenantId: string, to: string, body: string, language: "hi" | "en"): Promise<ActionResult> {
   const env = getEnv();
   const sent = await sendWhatsApp(
     { accountSid: env.TWILIO_ACCOUNT_SID, authToken: env.TWILIO_AUTH_TOKEN, from: env.TWILIO_WHATSAPP_FROM },
-    { to: reminder.phone, body: reminder.text, statusCallback: new URL("/twilio/message-status", env.PUBLIC_VOICE_URL).toString() },
+    { to, body, statusCallback: new URL("/twilio/message-status", env.PUBLIC_VOICE_URL).toString() },
   );
   await supabase.from("interactions").insert({
     tenant_id: tenantId,
     channel: "whatsapp",
     direction: "outbound",
     status: sent.ok ? "queued" : "failed",
-    body: reminder.text,
+    body,
     twilio_sid: sent.ok ? sent.sid : null,
     summary: sent.ok ? null : sent.reason,
-    language: reminder.language,
+    language,
     started_at: new Date().toISOString(),
   });
-
   revalidatePath(`/tenants/${tenantId}`);
   return sent.ok ? { ok: true } : { ok: false, error: sent.reason };
+}
+
+/** Sends this month's WhatsApp reminder now (specs/10-whatsapp.md), with the payment link if payments are set up
+ * (specs/11-payments.md). The text is rebuilt here, never taken from the browser. */
+export async function sendReminder(tenantId: string): Promise<ActionResult> {
+  const { supabase } = await requireLandlord();
+  if (!uuid.safeParse(tenantId).success) return { ok: false, error: "Tenant not found" };
+
+  const reminder = await loadReminder(supabase, tenantId);
+  if (!reminder.ok) return { ok: false, error: reminder.reason };
+  // A reminder without the link is still worth sending.
+  const link = razorpayCreds() ? await paymentLinkFor(supabase, reminder.cycle).catch(() => null) : null;
+  const body = link?.ok ? `${reminder.text}\n\n${payLine(link.url, reminder.language)}` : reminder.text;
+  return sendAndLog(supabase, tenantId, reminder.phone, body, reminder.language);
+}
+
+/** Sends just this month's payment link on WhatsApp (specs/11-payments.md). */
+export async function sendPaymentLink(tenantId: string): Promise<ActionResult> {
+  const { supabase } = await requireLandlord();
+  if (!uuid.safeParse(tenantId).success) return { ok: false, error: "Tenant not found" };
+
+  const rows = await loadReminderRows(supabase, tenantId);
+  const check = rows ? linkCheckFor(rows, new Date()) : { ok: false as const, reason: "Tenant not found." };
+  if (!check.ok) return { ok: false, error: check.reason };
+  const link = await paymentLinkFor(supabase, check.cycle);
+  if (!link.ok) return { ok: false, error: link.error };
+  const body = linkMessage({ tenantName: check.firstName, month: check.cycle.month, balance: formatINR(check.cycle.balancePaise), url: link.url }, check.language);
+  return sendAndLog(supabase, tenantId, check.cycle.phone, body, check.language);
 }

@@ -174,6 +174,64 @@ export type Database = {
         }
         Relationships: []
       }
+      payment_links: {
+        Row: {
+          amount_paid_paise: number
+          amount_paise: number
+          created_at: string
+          expires_at: string
+          id: string
+          razorpay_link_id: string
+          rent_cycle_id: string
+          short_url: string
+          status: string
+          tenant_id: string
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          amount_paid_paise?: number
+          amount_paise: number
+          created_at?: string
+          expires_at: string
+          id?: string
+          razorpay_link_id: string
+          rent_cycle_id: string
+          short_url: string
+          status?: string
+          tenant_id: string
+          updated_at?: string
+        }
+        Update: {
+          amount_paid_paise?: number
+          amount_paise?: number
+          created_at?: string
+          expires_at?: string
+          id?: string
+          razorpay_link_id?: string
+          rent_cycle_id?: string
+          short_url?: string
+          status?: string
+          tenant_id?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "payment_links_rent_cycle_id_tenant_id_fkey"
+            columns: ["rent_cycle_id", "tenant_id"]
+            isOneToOne: false
+            referencedRelation: "rent_cycles"
+            referencedColumns: ["id", "tenant_id"]
+          },
+          {
+            foreignKeyName: "payment_links_tenant_id_fkey"
+            columns: ["tenant_id"]
+            isOneToOne: false
+            referencedRelation: "tenants"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       payments: {
         Row: {
           amount_paise: number
@@ -290,6 +348,59 @@ export type Database = {
           },
           {
             foreignKeyName: "promises_tenant_id_fkey"
+            columns: ["tenant_id"]
+            isOneToOne: false
+            referencedRelation: "tenants"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      reminder_log: {
+        Row: {
+          channel: Database["public"]["Enums"]["interaction_channel"]
+          created_at: string
+          id: string
+          interaction_id: string | null
+          rent_cycle_id: string
+          step: string
+          tenant_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          channel: Database["public"]["Enums"]["interaction_channel"]
+          created_at?: string
+          id?: string
+          interaction_id?: string | null
+          rent_cycle_id: string
+          step: string
+          tenant_id: string
+        }
+        Update: {
+          channel?: Database["public"]["Enums"]["interaction_channel"]
+          created_at?: string
+          id?: string
+          interaction_id?: string | null
+          rent_cycle_id?: string
+          step?: string
+          tenant_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "reminder_log_interaction_id_fkey"
+            columns: ["interaction_id"]
+            isOneToOne: false
+            referencedRelation: "interactions"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "reminder_log_rent_cycle_id_tenant_id_fkey"
+            columns: ["rent_cycle_id", "tenant_id"]
+            isOneToOne: false
+            referencedRelation: "rent_cycles"
+            referencedColumns: ["id", "tenant_id"]
+          },
+          {
+            foreignKeyName: "reminder_log_tenant_id_fkey"
             columns: ["tenant_id"]
             isOneToOne: false
             referencedRelation: "tenants"

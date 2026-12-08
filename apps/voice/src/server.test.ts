@@ -1,3 +1,4 @@
+import { createHmac } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import twilio from "twilio";
 import { runServiceChecks } from "./health.ts";
@@ -254,6 +255,140 @@ describe("WhatsApp routes", () => {
     expect(handled).toEqual([params]);
     expect((await post("/twilio/message-status", twilio.getExpectedTwilioSignature(authToken, `${base}/twilio/message-status`, params))).statusCode).toBe(204);
     expect(statuses).toEqual([params]);
+    await app.close();
+  });
+});
+
+describe("Razorpay webhook route", () => {
+  it("accepts only correctly signed bodies and passes the parsed event on", async () => {
+    const applied: string[] = [];
+    const app = await buildServer({ razorpay: { webhookSecret: "whsec", apply: async (e) => void applied.push(`${e.event}:${e.payment?.id}`) } });
+    await app.ready();
+    const body = JSON.stringify({
+      event: "payment_link.paid",
+      payload: { payment_link: { entity: { id: "plink_1", status: "paid", amount_paid: 700000, notes: {} } }, payment: { entity: { id: "pay_1", amount: 700000, status: "captured", method: "upi", created_at: 1765180800 } } },
+    });
+    const post = (signature: string, payload = body) => app.inject({ method: "POST", url: "/razorpay/webhook", payload, headers: { "content-type": "application/json", "x-razorpay-signature": signature } });
+    const sign = (b: string) => createHmac("sha256", "whsec").update(b).digest("hex");
+
+    expect((await post("bogus")).statusCode).toBe(400);
+    expect((await post(sign(body), body.replace("700000", "1"))).statusCode).toBe(400); // body changed after signing
+    expect(applied).toEqual([]);
+    expect((await post(sign(body))).statusCode).toBe(200);
+    expect(applied).toEqual(["payment_link.paid:pay_1"]);
+    const other = JSON.stringify({ event: "payment.captured", payload: {} });
+    expect((await post(sign(other), other)).statusCode).toBe(200); // not ours: acknowledged, ignored
+    expect(applied).toHaveLength(1);
+    await app.close();
+  });
+});
+
+describe("call handling routes", () => {
+  const authToken = "test-auth-token";
+  const base = "https://voice.example.com";
+  const ID = "11111111-1111-1111-1111-111111111111";
+  const sign = (url: string, params: Record<string, string>) => twilio.getExpectedTwilioSignature(authToken, url, params);
+  const form = (params: Record<string, string>) => new URLSearchParams(params).toString();
+
+  async function build(landlordPhone: string | null = "+919800000001") {
+    const log: string[] = [];
+    const app = await buildServer({
+      calls: {
+        authToken,
+        publicVoiceUrl: base,
+        reply: async () => ({ outcome: "ok", text: "" }),
+        store: { claim: async () => false, finish: async () => {}, applyTwilioStatus: async () => {} },
+        callContext: async () => ({ ...buildCallContext({ tenant: { id: "t1", name: "Ravi Kumar", unit: "2B", language: "hinglish" }, landlordName: "Rajesh Sharma", cycles: [], openPromise: null }, new Date("2026-12-08T06:00:00Z")), inbound: true }),
+        handling: {
+          twilioNumber: "+14155550100",
+          landlordPhone: landlordPhone ?? undefined,
+          markVoicemail: async (sid) => (log.push(`voicemail:${sid}`), true),
+          hangup: async (sid) => void log.push(`hangup:${sid}`),
+          findTenant: async (phone) => (phone === "+919812345678" ? { id: "t1" } : null),
+          createInbound: async (t, sid) => (log.push(`inbound:${t}:${sid}`), ID),
+          interactionLanguage: async () => "hinglish",
+          transferMissed: async (id) => void log.push(`missed:${id}`),
+        },
+      },
+    });
+    await app.ready();
+    const post = (path: string, params: Record<string, string>, signed = true) =>
+      app.inject({ method: "POST", url: path, payload: form(params), headers: { "content-type": "application/x-www-form-urlencoded", ...(signed ? { "x-twilio-signature": sign(`${base}${path}`, params) } : {}) } });
+    return { app, log, post };
+  }
+
+  it("hangs up on voicemail and fax, not on people", async () => {
+    const t = await build();
+    expect((await t.post("/twilio/amd", { CallSid: "CA1", AnsweredBy: "machine_start" }, false)).statusCode).toBe(403);
+    await t.post("/twilio/amd", { CallSid: "CA1", AnsweredBy: "machine_start" });
+    await t.post("/twilio/amd", { CallSid: "CA2", AnsweredBy: "human" });
+    await t.post("/twilio/amd", { CallSid: "CA3", AnsweredBy: "unknown" });
+    await t.post("/twilio/amd", { CallSid: "CA4", AnsweredBy: "fax" });
+    expect(t.log).toEqual(["voicemail:CA1", "hangup:CA1", "voicemail:CA4", "hangup:CA4"]);
+    await t.app.close();
+  });
+
+  it("puts a transfer through to the landlord, and hangs up on a normal end", async () => {
+    const t = await build();
+    const transfer = await t.post(`/twilio/relay-end?interactionId=${ID}`, { CallSid: "CA1", HandoffData: JSON.stringify({ reason: "transfer" }) });
+    expect(transfer.body).toContain('<Dial timeout="25" callerId="+14155550100" action="https://voice.example.com/twilio/dial-end?interactionId=');
+    expect(transfer.body).toContain("<Number>+919800000001</Number>");
+    const normal = await t.post(`/twilio/relay-end?interactionId=${ID}`, { CallSid: "CA1", HandoffData: JSON.stringify({ reason: "agent_ended" }) });
+    expect(normal.body).toContain("<Hangup/>");
+    const noPhone = await build(null);
+    expect((await noPhone.post(`/twilio/relay-end?interactionId=${ID}`, { CallSid: "CA1", HandoffData: JSON.stringify({ reason: "transfer" }) })).body).toContain("<Hangup/>");
+    expect((await t.post(`/twilio/relay-end?interactionId=${ID}`, { CallSid: "CA1" }, false)).statusCode).toBe(403);
+    await t.app.close();
+    await noPhone.app.close();
+  });
+
+  it("tells the tenant when the landlord didn't answer, and logs it", async () => {
+    const t = await build();
+    const missed = await t.post(`/twilio/dial-end?interactionId=${ID}`, { CallSid: "CA1", DialCallStatus: "no-answer" });
+    expect(missed.body).toContain("मकान मालिक अभी phone नहीं उठा पाए");
+    expect(t.log).toEqual([`missed:${ID}`]);
+    expect((await t.post(`/twilio/dial-end?interactionId=${ID}`, { CallSid: "CA1", DialCallStatus: "completed" })).body).toContain("<Hangup/>");
+    await t.app.close();
+  });
+
+  it("answers a known tenant with the agent and an unknown caller with a short message", async () => {
+    const t = await build();
+    const known = await t.post("/twilio/incoming", { CallSid: "CA9", From: "+919812345678", To: "+14155550100" });
+    expect(known.body).toContain("<ConversationRelay");
+    expect(known.body).toContain("AI assistant");
+    expect(known.body).toContain('action="https://voice.example.com/twilio/relay-end?interactionId=');
+    expect(t.log).toEqual(["inbound:t1:CA9"]);
+    const unknown = await t.post("/twilio/incoming", { CallSid: "CA8", From: "+919999999999", To: "+14155550100" });
+    expect(unknown.body).toContain("only sends rent reminders");
+    expect(unknown.body).not.toContain("ConversationRelay");
+    expect(t.log).toHaveLength(1);
+    expect((await t.post("/twilio/incoming", { CallSid: "CA7", From: "+919812345678" }, false)).statusCode).toBe(403);
+    await t.app.close();
+  });
+});
+
+describe("error handler", () => {
+  it("answers 500 without the error's details", async () => {
+    const app = await buildServer({
+      whatsapp: {
+        authToken: "t",
+        publicVoiceUrl: "https://voice.example.com",
+        handle: async () => {},
+        applyStatus: async () => {
+          throw new Error("interactions update: 42501 secret detail");
+        },
+      },
+    });
+    await app.ready();
+    const params = { MessageSid: "SM1", MessageStatus: "delivered" };
+    const res = await app.inject({
+      method: "POST",
+      url: "/twilio/message-status",
+      payload: new URLSearchParams(params).toString(),
+      headers: { "content-type": "application/x-www-form-urlencoded", "x-twilio-signature": twilio.getExpectedTwilioSignature("t", "https://voice.example.com/twilio/message-status", params) },
+    });
+    expect(res.statusCode).toBe(500);
+    expect(res.body).toBe(JSON.stringify({ error: "Internal error" }));
     await app.close();
   });
 });

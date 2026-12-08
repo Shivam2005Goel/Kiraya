@@ -3,7 +3,7 @@ import { mapTwilioCallStatus } from "./call-store.ts";
 import { checkCallAllowed } from "./calls.ts";
 import { buildRelayTwiml, publicUrl } from "./twilio.ts";
 
-const active = { archived_at: null, opted_out_at: null };
+const active = { is_demo: false, archived_at: null, opted_out_at: null };
 const at = (istTime: string) => new Date(`2026-12-07T${istTime}:00+05:30`);
 
 describe("checkCallAllowed", () => {
@@ -22,6 +22,7 @@ describe("checkCallAllowed", () => {
   it("refuses missing, archived and paused tenants", () => {
     expect(checkCallAllowed(null, at("10:00"), false)).toEqual({ ok: false, reason: "Tenant not found." });
     expect(checkCallAllowed({ ...active, archived_at: "2026-11-01T00:00:00Z" }, at("10:00"), false).ok).toBe(false);
+    expect(checkCallAllowed({ ...active, is_demo: true }, at("10:00"), false)).toEqual({ ok: false, reason: "Demo tenants are never called." });
     expect(checkCallAllowed({ ...active, opted_out_at: "2026-11-01T00:00:00Z" }, at("10:00"), false)).toEqual({
       ok: false,
       reason: "Contact is paused for this tenant.",

@@ -99,6 +99,15 @@ describe("buildCallContext", () => {
 });
 
 describe("greeting and prompt", () => {
+  it("greets an incoming caller with the disclosure and skips the identity check", () => {
+    const ctx = { ...buildCallContext(rows(), NOW), inbound: true };
+    expect(buildGreeting(ctx)).toBe("नमस्ते रवि जी, मैं किरण, शर्मा जी की AI assistant। यह call record हो रही है। बताइए, मैं क्या मदद करूँ?");
+    expect(buildGreeting({ ...ctx, language: "en" })).toBe("Hello Ravi ji, this is Kiran, Sharma ji's AI assistant. This call is recorded. How can I help?");
+    const p = buildSystemPrompt(ctx);
+    expect(p).toContain("Ravi called you; their number matches");
+    expect(p).not.toContain("Only a clear yes means");
+  });
+
   it("asks for the tenant by name in their language", () => {
     expect(buildGreeting(buildCallContext(rows(), NOW))).toBe("हेलो, क्या मेरी बात रवि जी से हो रही है?");
     expect(buildGreeting(buildCallContext(rows({ tenant: { id: "t1", name: "Ravi", unit: "1", language: "en" } }), NOW))).toBe("Hello, am I speaking with Ravi ji?");

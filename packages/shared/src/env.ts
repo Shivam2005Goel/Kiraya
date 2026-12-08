@@ -19,13 +19,15 @@ export const voiceEnvSchema = z.object({
   GEMINI_API_KEY: z.string().min(1),
   GEMINI_MODEL: z.string().min(1).default("gemini-3.5-flash-lite"),
 
-  RAZORPAY_KEY_ID: z.string().min(1).optional(), // required from phase 11
-  RAZORPAY_KEY_SECRET: z.string().min(1).optional(), // required from phase 11
-  RAZORPAY_WEBHOOK_SECRET: z.string().min(1).optional(), // required from phase 11
+  RAZORPAY_KEY_ID: z.string().min(1).optional(), // payments stay off until set (specs/11-payments.md)
+  RAZORPAY_KEY_SECRET: z.string().min(1).optional(), // payments stay off until set (specs/11-payments.md)
+  RAZORPAY_WEBHOOK_SECRET: z.string().min(1).optional(), // payments stay off until set (specs/11-payments.md)
 
   PUBLIC_VOICE_URL: z.url(),
   DASHBOARD_URL: z.url(),
-  LANDLORD_PHONE: e164.optional(), // required from phase 14
+  LANDLORD_PHONE: e164.optional(), // transfers to the landlord are off without it (specs/14-call-handling.md)
+  // Reminder ladder timer (specs/12-scheduler.md). Defaults to on only in production.
+  SCHEDULER: z.enum(["on", "off"]).optional(),
   TZ_DEFAULT: z.string().default("Asia/Kolkata"),
 });
 
@@ -42,6 +44,9 @@ export const dashboardEnvSchema = z.object({
   // The Send reminder button sends WhatsApp messages; statuses come back to the voice server (specs/10-whatsapp.md).
   TWILIO_WHATSAPP_FROM: voiceEnvSchema.shape.TWILIO_WHATSAPP_FROM,
   PUBLIC_VOICE_URL: voiceEnvSchema.shape.PUBLIC_VOICE_URL,
+  // Payment links from the dashboard (specs/11-payments.md). Optional: without them, links are off.
+  RAZORPAY_KEY_ID: voiceEnvSchema.shape.RAZORPAY_KEY_ID,
+  RAZORPAY_KEY_SECRET: voiceEnvSchema.shape.RAZORPAY_KEY_SECRET,
 });
 
 export type DashboardEnv = z.infer<typeof dashboardEnvSchema>;

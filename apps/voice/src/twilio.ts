@@ -35,17 +35,41 @@ const xmlEscape = (s: string) =>
   s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&apos;");
 
 /** TwiML that connects the answered call to our Conversation Relay WebSocket. The call opens in `ttsLanguage`; both voices are declared so replies can switch. */
-export function buildRelayTwiml({ wsUrl, interactionId, greeting, ttsLanguage = "en-IN" }: { wsUrl: string; interactionId: string; greeting: string; ttsLanguage?: ReplyLang }): string {
+export function buildRelayTwiml({
+  wsUrl,
+  interactionId,
+  greeting,
+  ttsLanguage = "en-IN",
+  actionUrl,
+}: {
+  wsUrl: string;
+  interactionId: string;
+  greeting: string;
+  ttsLanguage?: ReplyLang;
+  /** Twilio requests this when the relay session ends (transfer to the landlord; specs/14-call-handling.md). */
+  actionUrl?: string;
+}): string {
   const attrs = (o: Record<string, string>) =>
     Object.entries(o)
       .map(([k, v]) => `${k}="${xmlEscape(v)}"`)
       .join(" ");
   const languages = Object.entries(VOICES).map(([code, v]) => `<Language ${attrs({ code, ...v })}/>`);
   return (
-    `<?xml version="1.0" encoding="UTF-8"?><Response><Connect>` +
+    `<?xml version="1.0" encoding="UTF-8"?><Response><Connect${actionUrl ? ` ${attrs({ action: actionUrl })}` : ""}>` +
     `<ConversationRelay ${attrs({ url: wsUrl, welcomeGreeting: greeting, ttsLanguage, ...VOICES[ttsLanguage], ...RELAY_CONFIG })}>` +
     languages.join("") +
     `<Parameter name="interactionId" value="${xmlEscape(interactionId)}"/>` +
     `</ConversationRelay></Connect></Response>`
   );
+}
+
+/** TwiML that speaks one line in the given language, then hangs up. */
+export function sayTwiml(lines: { lang: ReplyLang; text: string }[]): string {
+  const says = lines.map(({ lang, text }) => `<Say language="${lang}" voice="Google.${VOICES[lang].voice}">${xmlEscape(text)}</Say>`);
+  return `<?xml version="1.0" encoding="UTF-8"?><Response>${says.join("")}<Hangup/></Response>`;
+}
+
+/** TwiML that puts the call through to the landlord (specs/14-call-handling.md). */
+export function dialLandlordTwiml({ landlordPhone, callerId, actionUrl }: { landlordPhone: string; callerId: string; actionUrl: string }): string {
+  return `<?xml version="1.0" encoding="UTF-8"?><Response><Dial timeout="25" callerId="${xmlEscape(callerId)}" action="${xmlEscape(actionUrl)}"><Number>${xmlEscape(landlordPhone)}</Number></Dial></Response>`;
 }

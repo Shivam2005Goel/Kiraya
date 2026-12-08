@@ -260,6 +260,18 @@ describe("RelaySession", () => {
       await vi.advanceTimersByTimeAsync(6000);
       expect(sent.at(-1)).toEqual({ type: "end", handoffData: JSON.stringify({ reason: "agent_ended" }) });
     });
+
+    it("hands the call to the landlord after the agent's line when the tool asked for a transfer", async () => {
+      vi.useFakeTimers();
+      const { load } = withTools();
+      const reply = vi.fn<ReplyFn>(async () => ({ outcome: "ok", text: "Main aapko abhi connect karti hoon.", turns: [toolCall, toolResult], finalText: "Main aapko abhi connect karti hoon.", end: "transfer" }));
+      const { session, sent } = makeSession(reply, {}, undefined, load);
+      await session.receive(setup());
+      await session.receive(prompt("landlord se baat karni hai"));
+      await session.idle();
+      await vi.advanceTimersByTimeAsync(6000);
+      expect(sent.at(-1)).toEqual({ type: "end", handoffData: JSON.stringify({ reason: "transfer" }) });
+    });
   });
 
   describe("language (phase 8)", () => {

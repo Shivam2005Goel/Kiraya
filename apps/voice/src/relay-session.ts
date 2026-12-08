@@ -56,6 +56,8 @@ export interface RelaySessionDeps {
   replyTimeoutMs?: number;
   /** Set for unsigned connections: setup must also pass this check (a live call we placed). */
   verifyUnsigned?: (interactionId: string, callSid: string) => Promise<boolean>;
+  /** Runs once the call is connected and claimed (incoming calls start their recording here; specs/14-call-handling.md). */
+  onConnected?: (interactionId: string, callSid: string) => Promise<void>;
 }
 
 interface InFlight {
@@ -169,6 +171,7 @@ export class RelaySession {
       this.deps.log(`relay: couldn't load tenant context for interaction ${interactionId}; using the basic prompt`);
     }
     this.deps.log(`relay: call ${msg.callSid} connected (interaction ${interactionId})`);
+    void this.deps.onConnected?.(interactionId!, msg.callSid).catch(() => this.deps.log(`relay: post-connect step failed for interaction ${interactionId}`));
     this.timer = setTimeout(() => {
       this.deps.log(`relay: interaction ${interactionId} hit the ${Math.round((this.deps.maxCallMs ?? MAX_CALL_MS) / 1000)}s cap`);
       this.deps.send({ type: "end", handoffData: JSON.stringify({ reason: "max_duration" }) });
@@ -279,7 +282,7 @@ export class RelaySession {
       if (said.trim()) this.history.push({ role: "assistant", content: said.trim() });
       const heardText = (result.outcome === "aborted" ? (inFlight.heard ?? spoken) : spoken).trim();
       if (heardText) this.note("agent", heardText, lang);
-      if (result.end && !this.closed) this.endAfterGoodbye(result.text.trim() || lines.goodbye);
+      if (result.end && !this.closed) this.endAfterGoodbye(result.text.trim() || lines.goodbye, result.end === "transfer" ? "transfer" : "agent_ended");
       if (this.current === inFlight) this.current = undefined;
     })();
     this.current = inFlight;
@@ -304,13 +307,13 @@ export class RelaySession {
   }
 
   /** Twilio doesn't say when speech finishes, so wait roughly as long as the goodbye takes to say. */
-  private endAfterGoodbye(goodbye: string) {
+  private endAfterGoodbye(goodbye: string, reason: "agent_ended" | "transfer" = "agent_ended") {
     this.ending = true;
     const wait = Math.min(END_DELAY_MS.max, END_DELAY_MS.base + END_DELAY_MS.perChar * goodbye.length);
     this.endTimer = setTimeout(() => {
       if (this.closed) return;
-      this.deps.log(`relay: interaction ${this.interactionId} ended by the agent`);
-      this.deps.send({ type: "end", handoffData: JSON.stringify({ reason: "agent_ended" }) });
+      this.deps.log(`relay: interaction ${this.interactionId} ${reason === "transfer" ? "handed to the landlord" : "ended by the agent"}`);
+      this.deps.send({ type: "end", handoffData: JSON.stringify({ reason }) });
     }, wait);
   }
 

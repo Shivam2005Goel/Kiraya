@@ -6,6 +6,8 @@ export * from "./names.ts";
 export * from "./reminders.ts";
 export * from "./whatsapp.ts";
 export * from "./payment.ts";
+export * from "./payment-links.ts";
+export * from "./razorpay.ts";
 export * from "./status.ts";
 export * from "./tenant.ts";
 export type { Database, Enums, Json, Tables, TablesInsert, TablesUpdate } from "./database.types.ts";

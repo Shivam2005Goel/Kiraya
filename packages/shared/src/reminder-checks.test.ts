@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { reminderFor, type ReminderRows } from "./reminder.ts";
+import { reminderFor, type ReminderRows } from "./index.ts";
 
 const NOON = new Date("2026-12-12T06:30:00Z"); // 12:00 IST
 const rows = (over: Partial<ReminderRows> = {}, tenant: Partial<ReminderRows["tenant"]> = {}): ReminderRows => ({
-  tenant: { name: "Ravi Kumar", phone: "+919812345678", unit: "Flat 2B", language: "hinglish", is_demo: false, archived_at: null, opted_out_at: null, ...tenant },
+  tenant: { id: "t1", name: "Ravi Kumar", phone: "+919812345678", unit: "Flat 2B", language: "hinglish", is_demo: false, archived_at: null, opted_out_at: null, ...tenant },
   landlordName: "Rajesh Sharma",
   cycle: { id: "c1", period: "2026-12-01", due_date: "2026-12-10", amount_due_paise: 1200000, amount_paid_paise: 500000, status: "overdue" },
   latestPromise: null,
@@ -32,5 +32,16 @@ describe("reminderFor", () => {
     expect(reminderFor(rows(), new Date("2026-12-12T03:30:00Z")).ok).toBe(true); // 9:00 AM IST
     expect(reason(reminderFor(rows({ cycle: null }), NOON))).toBe("Nothing is due.");
     expect(reason(reminderFor(rows({ cycle: { ...rows().cycle!, status: "promised" } }), NOON))).toContain("promised");
+  });
+});
+
+describe("linkCheckFor", () => {
+  it("allows a link whenever something is due, even with a promise", async () => {
+    const { linkCheckFor } = await import("./index.ts");
+    const promised = rows({ cycle: { ...rows().cycle!, status: "promised" } });
+    expect(linkCheckFor(promised, NOON)).toMatchObject({ ok: true, cycle: { id: "c1", balancePaise: 700000, month: "December 2026" }, firstName: "Ravi", language: "hi" });
+    expect(linkCheckFor(rows({ cycle: { ...rows().cycle!, amount_paid_paise: 1200000 } }), NOON)).toEqual({ ok: false, reason: "Nothing is due." });
+    expect(linkCheckFor(rows({}, { is_demo: true }), NOON).ok).toBe(false);
+    expect(linkCheckFor(rows(), new Date("2026-12-12T15:00:00Z")).ok).toBe(false);
   });
 });

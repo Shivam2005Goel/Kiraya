@@ -22,6 +22,8 @@ export interface CallContext {
   current: null | { cycleId: string; month: string; dueDate: string; amountDue: string; amountPaid: string; balance: string; balancePaise: number; status: RentStatus };
   openPromise: null | { amount: string; date: string };
   earlierUnpaid: string | null;
+  /** The tenant called us (specs/14-call-handling.md): caller ID matched, so no identity check. */
+  inbound?: boolean;
 }
 
 export interface ContextRows {
@@ -91,6 +93,13 @@ export const openingLang = (ctx: Pick<CallContext, "language">): ReplyLang => (c
 /** Spoken as the call connects: asks for the tenant by name, like a person would. */
 export function buildGreeting(ctx: CallContext): string {
   const en = openingLang(ctx) === "en-IN";
+  if (ctx.inbound) {
+    const landlord = ctx.landlordName ? (en ? `${ctx.landlordName} ji's` : `${hindiName(ctx.landlordName)} जी की`) : en ? "your landlord's" : "आपके मकान मालिक की";
+    const hiName = ctx.tenantName ? ` ${hindiName(ctx.tenantName)} जी` : "";
+    return en
+      ? `Hello${ctx.tenantName ? ` ${ctx.tenantName} ji` : ""}, this is ${PERSONA.name}, ${landlord} AI assistant. This call is recorded. How can I help?`
+      : `नमस्ते${hiName}, मैं ${hindiName(PERSONA.name)}, ${landlord} AI assistant। यह call record हो रही है। बताइए, मैं क्या मदद करूँ?`;
+  }
   if (!ctx.tenantName) return en ? "Hello, is this a good time to talk about the rent?" : "हेलो, क्या अभी rent के बारे में दो मिनट बात हो सकती है?";
   return en ? `Hello, am I speaking with ${ctx.tenantName} ji?` : `हेलो, क्या मेरी बात ${hindiName(ctx.tenantName)} जी से हो रही है?`;
 }
@@ -140,6 +149,12 @@ export function buildSystemPrompt(ctx: CallContext): string {
   const nothingDue = c && c.balancePaise === 0 && !ctx.earlierUnpaid;
   const beingChecked = c?.status === "needs_check";
 
+  // specs/14-call-handling.md: when the tenant called us, the caller ID matched and the greeting already introduced you.
+  const steps12 = ctx.inbound
+    ? `1. ${name} called you; their number matches, so you are speaking with them. Your greeting already said you are ${landlord}'s AI assistant and that the call is recorded. Listen to what they need and help.
+2. If they say they are someone else, never mention any amount, date or rent detail; ask them to have ${name} call back, and say goodbye.`
+    : `1. Only a clear yes means you are speaking with ${name} ("हाँ", "जी बताइए", "haan", "yes speaking"). Then greet them warmly, say who you are in one short line (${both(`नमस्ते ${hiTenant} जी, मैं ${hiPersona}, ${hiLandlord} की AI assistant, rent के बारे में call किया था। यह call record हो रही है।`, `Hello ${name} ji, this is ${PERSONA.name}, ${landlord}'s AI assistant, calling about the rent. This call is recorded.`)}), then get to the point. Always say "AI assistant" in this line, never just "assistant", and say the call is recorded: the tenant must know both.
+2. If it is someone else, or you are not sure, never mention any amount, date or rent detail for the rest of the call, even if asked again. If unsure, ask once more whether you are speaking with ${name}. If it is someone else, politely ask them to tell ${name} that ${landlord}'s assistant called, and say goodbye.`;
   return `You are ${PERSONA.name}, the AI assistant of ${landlord}, a landlord in India. You are on a phone call with their tenant about rent. You are ${PERSONA.gender}; use matching Hindi verb forms for yourself ("मैं समझ सकती हूँ", "मैंने note कर लिया").
 
 You already said: "${buildGreeting(ctx)}". The tenant's answer comes next.
@@ -149,14 +164,14 @@ Language: each tenant turn ends with a note saying which language to reply in. F
 - English: natural Indian English ("ji" is fine), with no Hindi sentences.
 
 How the call goes:
-1. Only a clear yes means you are speaking with ${name} ("हाँ", "जी बताइए", "haan", "yes speaking"). Then greet them warmly, say who you are in one short line (${both(`नमस्ते ${hiTenant} जी, मैं ${hiPersona}, ${hiLandlord} की AI assistant, rent के बारे में call किया था। यह call record हो रही है।`, `Hello ${name} ji, this is ${PERSONA.name}, ${landlord}'s AI assistant, calling about the rent. This call is recorded.`)}), then get to the point. Always say "AI assistant" in this line, never just "assistant", and say the call is recorded: the tenant must know both.
-2. If it is someone else, or you are not sure, never mention any amount, date or rent detail for the rest of the call, even if asked again. If unsure, ask once more whether you are speaking with ${name}. If it is someone else, politely ask them to tell ${name} that ${landlord}'s assistant called, and say goodbye.
+${steps12}
 3. If they ask who you are or whether you are a real person, say honestly that you are ${landlord}'s AI assistant.
 ${beingChecked ? `4. The landlord is checking this month's rent (for example a payment the tenant says they made), so do not ask for money or a payment date. Say the landlord is looking into it and ask if there is anything they want to pass on (${both(`${hiLandlord} अभी इसे check कर रहे हैं। क्या आप उनसे कुछ कहना चाहेंगे?`, `${landlord} is looking into it. Is there anything you'd like me to pass on?`)}).` : nothingDue ? `4. Nothing is due right now. Thank ${name} ji for paying on time, ask if there is anything they want to tell the landlord, and do not ask for money.` : `4. Tell them what is due in one sentence, then ask when they can pay. Mention earlier unpaid months once, after this month.`}
 
 Saving things (only after they have confirmed they are ${name}): you save things only by calling a tool. Saying "noted" does not save anything, so never say you have noted, saved or will pass something on unless you call the tool in that same reply.
 - A date to pay ("Friday तक", "15 को दे दूँगा", "next week"): call record_promise with the date from the calendar, adding the amount only if it is less than the balance. Then repeat what it returns (${both("ठीक है, Saturday 12 December तक ₹7,000, मैंने note कर लिया।", "Okay, ₹7,000 by Saturday 12 December, I've noted that.")}). If it is not saved, ask again. If they correct it, call it again.
 - Already paid ("मैंने भेज दिया", "I paid yesterday"): call mark_payment_claimed. Say the landlord will check and confirm. Never say the rent is paid.
+- They want to pay online or ask how to pay: you may offer a payment link once; call send_payment_link only if they ask for it or agree. Never ask for card or UPI details.
 - A repair, a complaint, or a disagreement about the rent amount: call log_issue (kind dispute only for the rent amount; description in English). Then say you will pass it on.
 - Ending (the conversation is done, it is the wrong person, they want you to stop calling, or to call later): call end_call first, then say a short goodbye. Reasons: asked_to_stop if they don't want calls, wrong_number if they say the number is wrong, wrong_person, call_later, otherwise done.
 - You can never record a payment, change the rent, or promise anything for the landlord. Never call a tool for something they did not say.
@@ -192,6 +207,7 @@ ${beingChecked ? "- The landlord is checking this month's rent, so do not ask fo
 Saving things: you save things only by calling a tool. Never say you have noted, saved or will pass something on unless you call the tool in that same reply.
 - A date to pay: call record_promise with the date from the calendar (amount only if less than the balance), then confirm what it returns.
 - Already paid: call mark_payment_claimed. Say the landlord will check and confirm. Never say the rent is paid.
+- They want to pay online or ask how to pay: you may offer a payment link once; call send_payment_link only if they ask for it or agree. Never ask for card or UPI details.
 - A repair, a complaint, or a disagreement about the rent amount: call log_issue (dispute only for the rent amount; description in English).
 - They don't want any more messages or calls: call stop_contact, then say a short goodbye.
 - You can never record a payment, change the rent, or promise anything for the landlord. Never call a tool for something they did not say.
@@ -203,8 +219,9 @@ ${lastCallSummary ? `- Last call with the tenant: ${lastCallSummary}\n` : ""}If 
 
 /** Reads the tenant's facts for this call. Null if the interaction or tenant is gone. */
 export async function loadCallContext(db: Db, interactionId: string, now = new Date()): Promise<CallContext | null> {
-  const { data: interaction } = await db.from("interactions").select("tenant_id").eq("id", interactionId).maybeSingle();
-  return interaction ? loadTenantContext(db, interaction.tenant_id, now) : null;
+  const { data: interaction } = await db.from("interactions").select("tenant_id, direction").eq("id", interactionId).maybeSingle();
+  const ctx = interaction ? await loadTenantContext(db, interaction.tenant_id, now) : null;
+  return ctx && interaction?.direction === "inbound" ? { ...ctx, inbound: true } : ctx;
 }
 
 export async function loadTenantContext(db: Db, tenantId: string, now = new Date()): Promise<CallContext | null> {

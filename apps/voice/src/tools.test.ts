@@ -120,6 +120,24 @@ describe("tools", () => {
     expect((await createToolKit(db, SCOPE, NOW).run("stop_contact", {})).response.error).toContain("no tool called");
   });
 
+  it("send_payment_link is offered only when payments are set up, and passes failures on", async () => {
+    expect(createToolKit(fakeDb().db, SCOPE, NOW).declarations.map((d) => (d as { name: string }).name)).not.toContain("send_payment_link");
+    let ok = true;
+    const kit = createToolKit(fakeDb().db, SCOPE, NOW, "call", async () => (ok ? { ok: true } : { ok: false, error: "Nothing is due." }));
+    expect(kit.declarations.map((d) => (d as { name: string }).name)).toContain("send_payment_link");
+    expect(await kit.run("send_payment_link", {})).toMatchObject({ note: "Payment link sent on WhatsApp" });
+    ok = false;
+    expect((await kit.run("send_payment_link", {})).response.error).toContain("Nothing is due.");
+  });
+
+  it("transfer_to_landlord exists only on calls with a landlord phone, and ends the call as a transfer", async () => {
+    const names = (k: ReturnType<typeof createToolKit>) => k.declarations.map((d) => (d as { name: string }).name);
+    expect(names(createToolKit(fakeDb().db, SCOPE, NOW))).not.toContain("transfer_to_landlord");
+    expect(names(createToolKit(fakeDb().db, SCOPE, NOW, "whatsapp", undefined, true))).not.toContain("transfer_to_landlord");
+    const kit = createToolKit(fakeDb().db, SCOPE, NOW, "call", undefined, true);
+    expect(await kit.run("transfer_to_landlord", {})).toMatchObject({ end: "transfer", note: "Put through to the landlord" });
+  });
+
   it("refuses unknown tool names, including object built-ins", async () => {
     const kit = createToolKit(fakeDb().db, SCOPE, NOW);
     expect((await kit.run("record_payment", {})).response.error).toContain("no tool called");

@@ -7,7 +7,7 @@ import { Drawer, DrawerContent, DrawerDescription, DrawerHeader, DrawerTitle, Dr
 import { sendReminder } from "../actions";
 
 /** Send reminder on WhatsApp, with a preview (specs/10-whatsapp.md). `preview` null means it can't be sent; `reason` says why. */
-export function ReminderDrawer({ tenantId, preview, reason }: { tenantId: string; preview: string | null; reason: string | null }) {
+export function ReminderDrawer({ tenantId, preview, reason, withLink }: { tenantId: string; preview: string | null; reason: string | null; withLink: boolean }) {
   const [open, setOpen] = useState(false);
   const [pending, startTransition] = useTransition();
 
@@ -32,6 +32,7 @@ export function ReminderDrawer({ tenantId, preview, reason }: { tenantId: string
             <DrawerDescription>The tenant gets this on WhatsApp.</DrawerDescription>
           </DrawerHeader>
           <p className="whitespace-pre-wrap rounded-lg bg-muted px-3 py-2 text-sm">{preview}</p>
+          {withLink ? <p className="mt-2 text-xs text-muted-foreground">A payment link for the balance is added at the end.</p> : null}
           <Button
             size="lg"
             className="mt-4 h-11 w-full"

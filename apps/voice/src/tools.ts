@@ -74,6 +74,21 @@ const STOP_CONTACT = {
 };
 export const WHATSAPP_TOOL_DECLARATIONS = [...TOOL_DECLARATIONS.filter((t) => t.name !== "end_call"), STOP_CONTACT];
 
+/** Sends this month's Razorpay link on WhatsApp (specs/11-payments.md). No arguments: the month and amount come from the database. */
+const SEND_PAYMENT_LINK = {
+  name: "send_payment_link",
+  description: "Send the tenant a payment link for this month's rent on WhatsApp (they can pay all or part by UPI or card). Only when they ask for it or agree to it.",
+};
+
+/** Puts the call through to the landlord (specs/14-call-handling.md). Calls only, and only when LANDLORD_PHONE is set. */
+const TRANSFER = {
+  name: "transfer_to_landlord",
+  description: "Put the call through to the landlord. Only when the tenant asks to speak to the landlord, or wants to discuss a dispute with them. Then say one short line that you are connecting them now.",
+};
+
+/** Sends the link; the error is a plain reason the agent can pass on. */
+export type LinkSender = () => Promise<{ ok: true } | { ok: false; error: string }>;
+
 const utc = (date: string) => new Date(`${date}T00:00:00Z`);
 const addDays = (date: string, days: number) => new Date(utc(date).getTime() + days * 86_400_000).toISOString().slice(0, 10);
 const spokenDate = new Intl.DateTimeFormat("en-IN", { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" });
@@ -104,8 +119,19 @@ export function cleanText(value: unknown): string | null {
 const notSaved = (reason: string): ToolResult => ({ response: { error: `Not saved: ${reason}` }, note: `Not saved: ${reason.split(". ")[0]!.replace(/\.$/, "")}` });
 const failed: ToolResult = { response: { error: "Not saved: something went wrong. Say the landlord will follow up." }, note: "Not saved: something went wrong" };
 
-export function createToolKit(db: Db, scope: ToolScope, now: () => Date = () => new Date(), channel: "call" | "whatsapp" = "call"): ToolKit {
-  const declarations = channel === "call" ? TOOL_DECLARATIONS : WHATSAPP_TOOL_DECLARATIONS;
+export function createToolKit(
+  db: Db,
+  scope: ToolScope,
+  now: () => Date = () => new Date(),
+  channel: "call" | "whatsapp" = "call",
+  sendLink?: LinkSender,
+  canTransfer = false,
+): ToolKit {
+  const declarations = [
+    ...(channel === "call" ? TOOL_DECLARATIONS : WHATSAPP_TOOL_DECLARATIONS),
+    ...(sendLink ? [SEND_PAYMENT_LINK] : []),
+    ...(channel === "call" && canTransfer ? [TRANSFER] : []),
+  ];
   // Same as the dashboard's Pause contact; the landlord can resume.
   const pauseContact = async (why: string) => {
     await db.from("tenants").update({ opted_out_at: now().toISOString() }).eq("id", scope.tenantId).is("opted_out_at", null);
@@ -185,6 +211,18 @@ export function createToolKit(db: Db, scope: ToolScope, now: () => Date = () => 
       };
     },
   };
+
+  tools.send_payment_link = async () => {
+    const sent = await sendLink!();
+    if (!sent.ok) return { response: { error: `Couldn't send the link: ${sent.error} Say the landlord will share it.` }, note: `Payment link not sent: ${sent.error}` };
+    return { response: { result: "Payment link sent to the tenant's WhatsApp. Tell them it's there and they can pay all or part." }, note: "Payment link sent on WhatsApp" };
+  };
+
+  tools.transfer_to_landlord = async () => ({
+    response: { result: "Connecting now. Say one short line that you're putting them through to the landlord." },
+    end: "transfer",
+    note: "Put through to the landlord",
+  });
 
   tools.stop_contact = async () => {
     await pauseContact("Asked on WhatsApp not to be contacted again. Contact paused.");
