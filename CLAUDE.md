@@ -37,7 +37,7 @@ We are on free or low-cost plans. Do not add paid or new external services witho
 - **Hinglish-native.** Reply in the tenant's language. Write Hindi in Devanagari (one exception: on WhatsApp, reply in Roman Hinglish to a tenant who writes it). Remember each tenant's preference.
 - **Honest and polite.** The agent says it is the landlord's AI assistant. It calls only between 9 AM and 8 PM IST, never threatens, and stops if a tenant asks it to.
 - **The database is the truth.** The AI never invents amounts or dates; it reads and writes only through tools. Only a verified Razorpay webhook or the landlord (recording cash or direct UPI in the dashboard) records a payment; the AI never does.
-- **Mobile-first and fast.** Landlords use phones, so every screen must work well on a small screen.
+- **Laptop-first, works on phones, and fast.** The landlord mainly uses a laptop, so design every screen for a wide window first (columns, top navigation). Every screen must still work well on a phone down to 360px wide.
 - **Secure.** Verify Twilio and Razorpay webhook signatures, keep secrets on the server, and treat tenant data as private (India's DPDP rules).
 
 ## Commands

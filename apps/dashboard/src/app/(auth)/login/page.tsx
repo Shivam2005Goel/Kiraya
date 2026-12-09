@@ -13,7 +13,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
   return (
     <>
       <div className="space-y-1">
-        <h1 className="text-xl font-semibold">Log in</h1>
+        <h1 className="text-2xl font-semibold tracking-tight">Welcome back</h1>
         <p className="text-sm text-muted-foreground">See who has paid and who needs a reminder.</p>
       </div>
       <LoginForm next={safeNext(next)} notice={notice ? NOTICES[notice] : undefined} />

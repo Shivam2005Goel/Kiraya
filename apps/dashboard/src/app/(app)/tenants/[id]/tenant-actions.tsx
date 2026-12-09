@@ -1,5 +1,6 @@
 "use client";
 
+import { ArchiveIcon, BellOffIcon, BellRingIcon, Trash2Icon } from "lucide-react";
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
 import {
@@ -39,28 +40,69 @@ export function TenantActions({
   }
 
   return (
-    <div className="grid gap-2">
-      <Button
-        variant="outline"
-        size="lg"
-        className="h-11"
-        disabled={pending}
-        onClick={() =>
-          run(() => setContactPaused(id, !paused), paused ? "Reminders and calls resumed" : "Reminders and calls paused")
-        }
-      >
-        {paused ? "Resume reminders and calls" : "Pause reminders and calls"}
-      </Button>
-      <Button
-        variant="outline"
-        size="lg"
-        className="h-11"
-        disabled={pending}
-        onClick={() => run(() => setArchived(id, !archived), archived ? "Tenant restored" : "Tenant archived")}
-      >
-        {archived ? "Unarchive" : "Archive (moved out)"}
-      </Button>
-      <DeleteTenant id={id} name={name} />
+    <div className="space-y-4">
+      <div className="grid gap-4 sm:grid-cols-2">
+        <div className="flex flex-col justify-between gap-4 rounded-2xl bg-card p-5 shadow-soft ring-1 ring-foreground/[0.06]">
+          <div className="space-y-1">
+            <h3 className="flex items-center gap-2 font-semibold">
+              {paused ? <BellRingIcon aria-hidden className="size-4 text-primary" /> : <BellOffIcon aria-hidden className="size-4 text-muted-foreground" />}
+              Automated reminders &amp; calls
+            </h3>
+            <p className="text-sm text-muted-foreground">
+              {paused
+                ? "Reminders and AI voice calls are currently paused for this tenant."
+                : "Pause WhatsApp reminders and scheduled AI voice calls without archiving the tenant."}
+            </p>
+          </div>
+          <Button
+            variant="outline"
+            size="lg"
+            className="h-10.5 w-full rounded-xl"
+            disabled={pending}
+            onClick={() =>
+              run(() => setContactPaused(id, !paused), paused ? "Reminders and calls resumed" : "Reminders and calls paused")
+            }
+          >
+            {paused ? "Resume reminders and calls" : "Pause reminders and calls"}
+          </Button>
+        </div>
+
+        <div className="flex flex-col justify-between gap-4 rounded-2xl bg-card p-5 shadow-soft ring-1 ring-foreground/[0.06]">
+          <div className="space-y-1">
+            <h3 className="flex items-center gap-2 font-semibold">
+              <ArchiveIcon aria-hidden className="size-4 text-muted-foreground" />
+              Tenant lifecycle
+            </h3>
+            <p className="text-sm text-muted-foreground">
+              {archived
+                ? "Restore this tenant to your active rent roll and generate this month's cycle."
+                : "Archive when the tenant moves out. All rent, call, and payment records stay intact."}
+            </p>
+          </div>
+          <Button
+            variant="outline"
+            size="lg"
+            className="h-10.5 w-full rounded-xl"
+            disabled={pending}
+            onClick={() => run(() => setArchived(id, !archived), archived ? "Tenant restored" : "Tenant archived")}
+          >
+            {archived ? "Unarchive tenant" : "Archive (moved out)"}
+          </Button>
+        </div>
+      </div>
+
+      <div className="flex flex-col justify-between gap-4 rounded-2xl border border-destructive/25 bg-destructive/[0.03] p-5 sm:flex-row sm:items-center">
+        <div className="space-y-1">
+          <h3 className="flex items-center gap-2 font-semibold text-destructive">
+            <Trash2Icon aria-hidden className="size-4" />
+            Danger zone
+          </h3>
+          <p className="text-sm text-muted-foreground">
+            Permanently delete {name} and all their rent cycles, payments, calls, and WhatsApp history.
+          </p>
+        </div>
+        <DeleteTenant id={id} name={name} />
+      </div>
     </div>
   );
 }
@@ -73,7 +115,6 @@ function DeleteTenant({ id, name }: { id: string; name: string }) {
 
   function confirm() {
     startTransition(async () => {
-      // Redirects to the tenant list on success.
       const result = await deleteTenant(id, typed);
       if (!result.ok) toast.error(result.error);
     });
@@ -87,7 +128,7 @@ function DeleteTenant({ id, name }: { id: string; name: string }) {
         if (!next) setTyped("");
       }}
     >
-      <AlertDialogTrigger render={<Button variant="destructive" size="lg" className="h-11" />}>
+      <AlertDialogTrigger render={<Button variant="destructive" size="lg" className="h-10.5 shrink-0 rounded-xl px-5" />}>
         Delete permanently
       </AlertDialogTrigger>
       <AlertDialogContent>

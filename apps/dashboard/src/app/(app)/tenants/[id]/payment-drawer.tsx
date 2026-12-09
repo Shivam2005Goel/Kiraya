@@ -1,6 +1,8 @@
 "use client";
 
 import { formatINR, formatMonth } from "@kiraya/shared";
+import { cn } from "cn";
+import { IndianRupeeIcon } from "lucide-react";
 import { useActionState, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Field, FormMessage, NativeSelect, SubmitButton, controlClass, describedBy } from "@/components/form";
@@ -14,9 +16,20 @@ export type OpenCycle = { id: string; period: string; balance: number };
 const NOTE_HINT = "For example “Cash” or “UPI to my account”.";
 
 /** "Record cash/UPI payment" (specs/04-dashboard-home.md). `cycles`: months with a balance, oldest first. */
-export function PaymentDrawer({ tenantId, cycles, today }: { tenantId: string; cycles: OpenCycle[]; today: string }) {
+export function PaymentDrawer({
+  tenantId,
+  cycles,
+  today,
+  className,
+  variant = "default",
+}: {
+  tenantId: string;
+  cycles: OpenCycle[];
+  today: string;
+  className?: string;
+  variant?: "default" | "secondary" | "outline";
+}) {
   const [open, setOpen] = useState(false);
-  // Remount the form each time the drawer opens, so it starts fresh.
   const [formKey, setFormKey] = useState(0);
 
   return (
@@ -27,8 +40,9 @@ export function PaymentDrawer({ tenantId, cycles, today }: { tenantId: string; c
         if (next) setFormKey((k) => k + 1);
       }}
     >
-      <DrawerTrigger render={<Button size="lg" variant="secondary" className="h-11 w-full" />}>
-        Record cash/UPI payment
+      <DrawerTrigger render={<Button size="lg" variant={variant} className={cn("h-10 gap-1.5 rounded-xl px-4", className)} />}>
+        <IndianRupeeIcon aria-hidden className="size-4" />
+        Record payment
       </DrawerTrigger>
       <DrawerContent>
         <div className="mx-auto w-full max-w-md overflow-y-auto px-4 pb-6">
@@ -59,7 +73,6 @@ function PaymentForm({
   const selected = cycles.find((c) => c.id === cycleId);
   const e = state.errors ?? {};
 
-  // Act once per successful submission (state is a new object each time the action returns).
   const handled = useRef<PaymentFormState | null>(null);
   useEffect(() => {
     if (state.ok && handled.current !== state) {
@@ -85,7 +98,6 @@ function PaymentForm({
       </Field>
 
       <Field id="amount" label="Amount received (₹)" error={e.amount}>
-        {/* key: switching month resets the amount to that month's balance */}
         <Input key={cycleId} id="amount" name="amount" inputMode="decimal" required className={controlClass}
           defaultValue={state.values?.cycle_id === cycleId ? state.values.amount : selected ? String(selected.balance / 100) : ""}
           {...describedBy("amount", e.amount)} />
@@ -101,7 +113,7 @@ function PaymentForm({
           defaultValue={state.values?.note} {...describedBy("note", e.note, NOTE_HINT)} />
       </Field>
 
-      <SubmitButton pendingText="Saving…">Record payment</SubmitButton>
+      <SubmitButton pendingText="Saving…" className="rounded-xl">Record payment</SubmitButton>
     </form>
   );
 }

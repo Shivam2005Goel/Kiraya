@@ -1,6 +1,8 @@
 "use client";
 
 import { formatDate, formatINR, formatMonth, istToday } from "@kiraya/shared";
+import { cn } from "cn";
+import { BanknoteIcon, CreditCardIcon, Trash2Icon } from "lucide-react";
 import { useTransition } from "react";
 import { toast } from "sonner";
 import {
@@ -27,24 +29,51 @@ export type PaymentRow = {
 };
 
 export function PaymentsList({ tenantId, payments }: { tenantId: string; payments: PaymentRow[] }) {
-  if (!payments.length) return <p className="text-sm text-muted-foreground">No payments yet.</p>;
+  if (!payments.length) {
+    return (
+      <div className="rounded-2xl border border-dashed bg-card/60 px-6 py-10 text-center text-sm text-muted-foreground">
+        No payments recorded yet.
+      </div>
+    );
+  }
 
   return (
-    <ul className="divide-y rounded-lg border">
-      {payments.map((p) => (
-        <li key={p.id} className="flex items-center justify-between gap-3 px-3 py-2.5 text-sm">
-          <div className="min-w-0">
-            <p className="font-medium">
-              {formatINR(p.amount_paise)}
-              {p.period ? <span className="font-normal text-muted-foreground"> · {formatMonth(p.period)}</span> : null}
-            </p>
-            <p className="truncate text-muted-foreground">
-              {formatDate(istToday(new Date(p.paid_at)))} · {p.source === "razorpay" ? `Razorpay${p.razorpay_payment_id ? ` · ${p.razorpay_payment_id}` : ""}` : p.note || "Cash"}
-            </p>
-          </div>
-          {p.source === "manual" ? <DeletePayment tenantId={tenantId} payment={p} /> : null}
-        </li>
-      ))}
+    <ul className="space-y-2.5">
+      {payments.map((p) => {
+        const online = p.source === "razorpay";
+        const Icon = online ? CreditCardIcon : BanknoteIcon;
+        return (
+          <li
+            key={p.id}
+            className="flex items-center justify-between gap-3 rounded-2xl bg-card p-3.5 text-sm shadow-soft ring-1 ring-foreground/[0.06]"
+          >
+            <div className="flex min-w-0 items-center gap-3">
+              <span
+                aria-hidden
+                className={cn(
+                  "grid size-10 shrink-0 place-items-center rounded-xl ring-1",
+                  online
+                    ? "bg-blue-50 text-blue-700 ring-blue-600/15"
+                    : "bg-emerald-50 text-emerald-700 ring-emerald-600/15",
+                )}
+              >
+                <Icon className="size-4" />
+              </span>
+              <div className="min-w-0">
+                <p className="font-semibold tabular-nums">
+                  {formatINR(p.amount_paise)}
+                  {p.period ? <span className="font-normal text-muted-foreground"> · {formatMonth(p.period)}</span> : null}
+                </p>
+                <p className="truncate text-xs text-muted-foreground">
+                  {formatDate(istToday(new Date(p.paid_at)))} ·{" "}
+                  {online ? `Razorpay${p.razorpay_payment_id ? ` · ${p.razorpay_payment_id}` : ""}` : p.note || "Cash"}
+                </p>
+              </div>
+            </div>
+            {p.source === "manual" ? <DeletePayment tenantId={tenantId} payment={p} /> : null}
+          </li>
+        );
+      })}
     </ul>
   );
 }
@@ -62,8 +91,18 @@ function DeletePayment({ tenantId, payment }: { tenantId: string; payment: Payme
 
   return (
     <AlertDialog>
-      <AlertDialogTrigger render={<Button variant="ghost" size="sm" className="shrink-0 text-destructive" disabled={pending} />}>
-        Delete
+      <AlertDialogTrigger
+        render={
+          <Button
+            variant="ghost"
+            size="sm"
+            className="shrink-0 gap-1 rounded-xl text-destructive hover:bg-destructive/10 hover:text-destructive"
+            disabled={pending}
+          />
+        }
+      >
+        <Trash2Icon aria-hidden className="size-3.5" />
+        <span className="max-sm:sr-only">Delete</span>
       </AlertDialogTrigger>
       <AlertDialogContent>
         <AlertDialogHeader>

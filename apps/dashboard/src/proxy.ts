@@ -2,10 +2,11 @@ import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 import { getEnv } from "@/lib/env.ts";
 
-const PUBLIC_PATHS = ["/login", "/auth/"];
+const PUBLIC_PATHS = ["/login", "/auth/", "/welcome"];
 
 /**
- * Refreshes the Supabase session cookie on each request and sends signed-out visitors to /login.
+ * Refreshes the Supabase session cookie on each request. Signed-out visitors go to the landing page from /,
+ * and to /login from anywhere else.
  * Pages and Server Actions still check the user themselves (lib/auth.ts).
  */
 export async function proxy(request: NextRequest) {
@@ -34,8 +35,8 @@ export async function proxy(request: NextRequest) {
   const isPublic = PUBLIC_PATHS.some((p) => path === p || path.startsWith(p.endsWith("/") ? p : `${p}/`));
   if (!signedIn && !isPublic) {
     const url = request.nextUrl.clone();
-    url.pathname = "/login";
     const target = path + request.nextUrl.search;
+    url.pathname = target === "/" ? "/welcome" : "/login";
     url.search = target === "/" ? "" : `?next=${encodeURIComponent(target)}`;
     const redirect = NextResponse.redirect(url);
     for (const cookie of response.cookies.getAll()) redirect.cookies.set(cookie);

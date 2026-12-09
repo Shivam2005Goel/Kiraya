@@ -1,6 +1,8 @@
 "use client";
 
 import { formatDate, istToday } from "@kiraya/shared";
+import { cn } from "cn";
+import { CheckIcon } from "lucide-react";
 import Link from "next/link";
 import { useTransition } from "react";
 import { toast } from "sonner";
@@ -25,22 +27,38 @@ const KIND_LABELS: Record<IssueRow["kind"], string> = {
   other: "Other",
 };
 
+const KIND_CLASSES: Record<IssueRow["kind"], string> = {
+  payment_claim: "bg-violet-50 text-violet-800 ring-violet-600/20",
+  dispute: "bg-red-50 text-red-700 ring-red-600/20",
+  maintenance: "bg-amber-50 text-amber-800 ring-amber-600/20",
+  complaint: "bg-orange-50 text-orange-800 ring-orange-600/20",
+  other: "bg-slate-100 text-slate-700 ring-slate-600/15",
+};
+
 export function IssuesList({ tenantId, issues }: { tenantId?: string; issues: IssueRow[] }) {
   return (
-    <ul className="divide-y rounded-lg border">
+    <ul className="space-y-2.5">
       {issues.map((i) => (
-        <li key={i.id} className="flex items-start justify-between gap-3 px-3 py-2.5 text-sm">
-          <div className="min-w-0">
-            <p className="font-medium">
-              {KIND_LABELS[i.kind]}
-              <span className="font-normal text-muted-foreground"> · {formatDate(istToday(new Date(i.created_at)))}</span>
-            </p>
-            {i.tenants && i.tenant_id ? (
-              <Link href={`/tenants/${i.tenant_id}`} className="underline underline-offset-4">
-                {i.tenants.name} · {i.tenants.unit}
-              </Link>
-            ) : null}
-            <p className="break-words text-muted-foreground">{i.description}</p>
+        <li
+          key={i.id}
+          className="flex flex-col gap-3 rounded-2xl bg-card p-4 text-sm shadow-soft ring-1 ring-foreground/[0.06] sm:flex-row sm:items-start sm:justify-between"
+        >
+          <div className="min-w-0 space-y-1.5">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className={cn("inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium ring-1", KIND_CLASSES[i.kind])}>
+                {KIND_LABELS[i.kind]}
+              </span>
+              <span className="text-xs text-muted-foreground">{formatDate(istToday(new Date(i.created_at)))}</span>
+              {i.tenants && i.tenant_id ? (
+                <Link
+                  href={`/tenants/${i.tenant_id}`}
+                  className="font-medium text-foreground underline decoration-border underline-offset-4 transition-colors hover:text-primary hover:decoration-primary"
+                >
+                  {i.tenants.name} · {i.tenants.unit}
+                </Link>
+              ) : null}
+            </div>
+            <p className="break-words text-foreground/80 leading-relaxed">{i.description}</p>
           </div>
           <ResolveIssue tenantId={tenantId ?? i.tenant_id ?? ""} issue={i} />
         </li>
@@ -61,7 +79,15 @@ function ResolveIssue({ tenantId, issue }: { tenantId: string; issue: IssueRow }
   }
 
   return (
-    <Button variant="outline" size="sm" className="h-9 shrink-0" disabled={pending} onClick={resolve} aria-label={`Mark ${KIND_LABELS[issue.kind]} as resolved`}>
+    <Button
+      variant="outline"
+      size="sm"
+      className="h-9 shrink-0 gap-1.5 rounded-xl px-3.5"
+      disabled={pending}
+      onClick={resolve}
+      aria-label={`Mark ${KIND_LABELS[issue.kind]} as resolved`}
+    >
+      <CheckIcon aria-hidden className="size-3.5 text-emerald-600" />
       {pending ? "Saving…" : "Mark resolved"}
     </Button>
   );

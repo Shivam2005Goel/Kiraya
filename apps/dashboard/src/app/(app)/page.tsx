@@ -1,4 +1,6 @@
 import { RENT_STATUSES, istToday, monthStart, summarizeMonth, type RentStatus } from "@kiraya/shared";
+import { cn } from "cn";
+import { ArchiveIcon, PlusIcon, UsersIcon } from "lucide-react";
 import Link from "next/link";
 import { buttonVariants } from "@/components/ui/button";
 import { requireLandlord } from "@/lib/auth.ts";
@@ -42,43 +44,81 @@ export default async function HomePage({
   const initialStatus: StatusFilter = RENT_STATUSES.includes(status as RentStatus) ? (status as RentStatus) : "all";
 
   return (
-    <div className="space-y-4">
-      {error ? (
-        <p className="text-sm text-destructive">Couldn&apos;t load tenants. Refresh to try again.</p>
-      ) : showArchived ? (
-        <h1 className="text-xl font-semibold">Archived tenants</h1>
-      ) : (
-        <>
-          <h1 className="sr-only">Rent this month</h1>
-          <MonthSummary period={thisMonth} summary={summary} />
-        </>
-      )}
+    <div className="space-y-6">
+      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+        <div>
+          <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">
+            {showArchived ? "Archived tenants" : "Rent overview"}
+          </h1>
+          <p className="mt-0.5 text-sm text-muted-foreground">
+            {showArchived
+              ? "Moved-out tenants kept for your historical payment and call records."
+              : "Track this month's collections, follow-ups, and tenant statuses."}
+          </p>
+        </div>
 
-      {!error ? (
-        <TenantList
-          tenants={tenants}
-          counts={summary.counts}
-          initialQuery={q ?? ""}
-          initialStatus={initialStatus}
-          showFilters={!showArchived && tenants.length > 0}
-        />
-      ) : null}
-
-      <p className="text-center text-sm">
-        <Link href={showArchived ? "/" : "/?archived=1"} className="text-muted-foreground underline underline-offset-4">
-          {showArchived ? "Back to current tenants" : "Show archived tenants"}
-        </Link>
-      </p>
-
-      {!showArchived ? (
-        <div className="fixed inset-x-0 bottom-0 z-10 border-t bg-background/95 backdrop-blur">
-          <div className="mx-auto max-w-md px-4 py-3">
-            <Link href="/tenants/new" className={buttonVariants({ size: "lg", className: "h-11 w-full" })}>
-              Add tenant
+        <div className="flex items-center gap-2 self-start sm:self-auto">
+          <div
+            role="navigation"
+            aria-label="Tenant directory view"
+            className="inline-flex items-center gap-1 rounded-2xl bg-muted/80 p-1 ring-1 ring-foreground/[0.05]"
+          >
+            <Link
+              href="/"
+              className={cn(
+                "inline-flex h-8.5 items-center gap-1.5 rounded-xl px-3 text-xs font-medium transition-all",
+                !showArchived
+                  ? "bg-card text-foreground shadow-soft ring-1 ring-foreground/[0.06]"
+                  : "text-muted-foreground hover:text-foreground",
+              )}
+            >
+              <UsersIcon aria-hidden className="size-3.5" />
+              Active
+            </Link>
+            <Link
+              href="/?archived=1"
+              className={cn(
+                "inline-flex h-8.5 items-center gap-1.5 rounded-xl px-3 text-xs font-medium transition-all",
+                showArchived
+                  ? "bg-card text-foreground shadow-soft ring-1 ring-foreground/[0.06]"
+                  : "text-muted-foreground hover:text-foreground",
+              )}
+            >
+              <ArchiveIcon aria-hidden className="size-3.5" />
+              Archived
             </Link>
           </div>
+          {!showArchived ? (
+            <Link
+              href="/tenants/new"
+              className={buttonVariants({
+                size: "sm",
+                className: "hidden h-10 gap-1.5 rounded-xl px-4 sm:inline-flex lg:hidden",
+              })}
+            >
+              <PlusIcon aria-hidden className="size-4" />
+              Add tenant
+            </Link>
+          ) : null}
         </div>
-      ) : null}
+      </div>
+
+      {error ? (
+        <div className="rounded-2xl border border-destructive/30 bg-destructive/5 p-4 text-sm text-destructive">
+          Couldn&apos;t load tenants. Refresh to try again.
+        </div>
+      ) : (
+        <>
+          {!showArchived ? <MonthSummary period={thisMonth} summary={summary} /> : null}
+          <TenantList
+            tenants={tenants}
+            counts={summary.counts}
+            initialQuery={q ?? ""}
+            initialStatus={initialStatus}
+            showFilters={!showArchived && tenants.length > 0}
+          />
+        </>
+      )}
     </div>
   );
 }
