@@ -4,23 +4,31 @@
 export const RELAY_CONFIG = {
   transcriptionLanguage: "multi",
   transcriptionProvider: "Deepgram",
-  speechModel: "nova-3-general",
+  /** Flux decides when the tenant has finished from what they say, not only from silence. */
+  speechModel: "flux",
+  /** How sure Flux must be that they have finished (0.5-0.9, default 0.8); lower is faster. */
+  eotThreshold: "0.7",
   interruptible: "any",
   welcomeGreetingInterruptible: "any",
+  /** With Flux, the longest silence in milliseconds before the turn ends anyway (600-5000). A turn split by a pause is fine: the reply restarts. */
+  speechTimeout: "1000",
+  /** Reads "₹2,399" and dates as words. */
+  elevenlabsTextNormalization: "on",
   hints: "rent,kiraya,UPI,Paytm,PhonePe,GPay,advance,balance",
 } as const;
 
-/** Speaking: one female Google voice per language, so Kiran sounds the same in both (Twilio TTS voice list). */
-export const VOICES = {
-  "hi-IN": { ttsProvider: "Google", voice: "hi-IN-Chirp3-HD-Aoede" },
-  "en-IN": { ttsProvider: "Google", voice: "en-IN-Chirp3-HD-Aoede" },
-} as const;
+/** Speaking: "Monika Sogam - Natural Conversations", a female Indian ElevenLabs voice (through Twilio) that speaks both
+ * languages. Twilio requires ElevenLabs with `multi`. */
+const KIRAN = { ttsProvider: "ElevenLabs", voice: "EaBs7G1VibMrNAuz2Na7-v4_turbo" } as const;
+export const VOICES = { "hi-IN": KIRAN, "en-IN": KIRAN } as const;
+/** `<Say>` lines outside the conversation (voicemail, transfer). */
+export const SAY_VOICES = { "hi-IN": "Google.hi-IN-Chirp3-HD-Aoede", "en-IN": "Google.en-IN-Chirp3-HD-Aoede" } as const;
 export type ReplyLang = keyof typeof VOICES;
 
-/** The call switches reply language after this many tenant utterances in a row in the other language... */
-export const SWITCH_AFTER_UTTERANCES = 2;
-/** ...or at once for a full sentence of at least this many words (a lone "okay" doesn't count). */
-export const SWITCH_NOW_WORDS = 4;
+/** The call switches reply language after this many sentences in a row in the other language (one can be misheard)... */
+export const SWITCH_AFTER_SENTENCES = 2;
+/** ...where a sentence has at least this many words, so "okay" and "yes" never count. Asking for a language switches at once. */
+export const SENTENCE_WORDS = 3;
 
 /** Spoken as soon as the call connects, so the AI disclosure comes first. */
 export const WELCOME_GREETING_EN =
@@ -39,20 +47,20 @@ export const CALL_WINDOW_IST = { startMinutes: 9 * 60, endMinutes: 20 * 60 } as 
 export const PERSONA = { name: "Kiran", gender: "female" } as const;
 
 /** If no word has arrived after this long, a short filler is spoken so the line isn't silent. */
-export const FILLER_AFTER_MS = 1500;
+export const FILLER_AFTER_MS = 600;
 /** If still no word after this long, the reply is dropped and the tenant is asked to repeat. */
 export const REPLY_TIMEOUT_MS = 10_000;
 
 /** Lines spoken by code, not the model, in the reply language. */
 export const SPOKEN_LINES = {
   "en-IN": {
-    fillers: ["One moment.", "Hmm, okay.", "Sure, just a second."],
+    fillers: ["Hmm, okay.", "Right.", "Hmm."],
     slow: "Sorry, the line is a bit slow. Could you say that again?",
     fallback: FALLBACK_LINE_EN,
     goodbye: "Thank you, have a good day.",
   },
   "hi-IN": {
-    fillers: ["जी, एक सेकंड।", "हम्म, अच्छा।", "जी, बस एक सेकंड।"],
+    fillers: ["हम्म, अच्छा।", "अच्छा।", "हम्म।"],
     slow: "माफ़ कीजिए, लाइन थोड़ी slow है। क्या आप दोबारा बोलेंगे?",
     fallback: "माफ़ कीजिए, मैं समझ नहीं पाई। मकान मालिक आपसे बात कर लेंगे।",
     goodbye: "धन्यवाद, आपका दिन शुभ हो।",

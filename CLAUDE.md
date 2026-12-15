@@ -32,7 +32,7 @@ We are on free or low-cost plans. Do not add paid or new external services witho
 
 ## Key principles
 
-- **Twilio only for communication.** All calls and WhatsApp messages go through Twilio. Use Conversation Relay with Deepgram `nova-3` (`multi`) for listening and Twilio-provided voices for speaking.
+- **Twilio only for communication.** All calls and WhatsApp messages go through Twilio. Use Conversation Relay with Deepgram Flux (`multi`) for listening and Twilio-provided voices for speaking.
 - **Fast, natural calls.** Stream replies, keep them to 1–2 short sentences, and aim for under 1 second before the tenant hears a reply. Handle interruptions.
 - **Hinglish-native.** Reply in the tenant's language. Write Hindi in Devanagari (one exception: on WhatsApp, reply in Roman Hinglish to a tenant who writes it). Remember each tenant's preference.
 - **Honest and polite.** The agent says it is the landlord's AI assistant. It calls only between 9 AM and 8 PM IST, never threatens, and stops if a tenant asks it to.
@@ -67,7 +67,7 @@ Build features in the order below. Each phase must meet its acceptance criteria 
 | 5 | Voice call (English) | Outbound call, Conversation Relay WebSocket, streamed LLM replies, interruption handling | Natural English conversation on a real phone |
 | 6 | Tenant context | Tenant record in agent prompt, AI disclosure, concise replies | Agent greets the tenant by name and states correct dues |
 | 7 | Agent tools | Record promise, mark payment claimed, log issue, end call | Call outcomes update the database correctly |
-| 8 | Multilingual | Deepgram `nova-3` `multi`, Hindi and English voices, mid-call switching, saved preference | Hindi and Hinglish calls sound natural |
+| 8 | Multilingual | Deepgram Flux `multi`, Hindi and English voices, mid-call switching, saved preference | Hindi and Hinglish calls sound natural |
 | 9 | Call records | Transcript, recording, structured summary, automatic status update, call history | Every call is reviewable on the tenant page |
 | 10 | WhatsApp | Reminder templates (Sandbox first), AI handling of tenant replies | Reminders delivered and replies handled |
 | 11 | Payments | Razorpay links (full or partial) sent on WhatsApp, including mid-call; verified webhook; receipts | Payment through the link marks the tenant as paid |

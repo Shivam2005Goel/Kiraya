@@ -144,14 +144,14 @@ describe("TwiML route", () => {
     expect(res.statusCode).toBe(200);
     expect(res.headers["content-type"]).toContain("text/xml");
     expect(res.body).toContain('<ConversationRelay url="wss://voice.example.com/relay"');
-    expect(res.body).toContain('ttsProvider="Google" voice="en-IN-Chirp3-HD-Aoede"');
+    expect(res.body).toContain('ttsProvider="ElevenLabs" voice="EaBs7G1VibMrNAuz2Na7-v4_turbo"');
     expect(res.body).toContain(`<Parameter name="interactionId" value="${id}"/>`);
   });
 
   it("greets the tenant by name, and falls back to the basic greeting if the context fails", async () => {
     const path = `/twilio/twiml?interactionId=${id}`;
     const ctx = buildCallContext({ tenant: { id: "t1", name: "Ravi & Co", unit: "1", language: "hinglish" }, landlordName: null, cycles: [], openPromise: null }, new Date());
-    expect((await post(path, `${base}${path}`, async () => ctx)).body).toContain('welcomeGreeting="हेलो, क्या मेरी बात रवि जी से हो रही है?" ttsLanguage="hi-IN" ttsProvider="Google" voice="hi-IN-Chirp3-HD-Aoede"');
+    expect((await post(path, `${base}${path}`, async () => ctx)).body).toContain('welcomeGreeting="हेलो, क्या मेरी बात रवि जी से हो रही है?" ttsLanguage="hi-IN" ttsProvider="ElevenLabs" voice="EaBs7G1VibMrNAuz2Na7-v4_turbo"');
     expect((await post(path, `${base}${path}`, async () => Promise.reject(new Error("db down")))).body).toContain("AI assistant");
   });
 

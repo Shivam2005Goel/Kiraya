@@ -1,6 +1,6 @@
 import twilio from "twilio";
 import type { VoiceEnv } from "@kiraya/shared";
-import { RELAY_CONFIG, VOICES, type ReplyLang } from "./relay-config.ts";
+import { RELAY_CONFIG, SAY_VOICES, VOICES, type ReplyLang } from "./relay-config.ts";
 
 export type TwilioClient = ReturnType<typeof twilio>;
 
@@ -65,7 +65,7 @@ export function buildRelayTwiml({
 
 /** TwiML that speaks one line in the given language, then hangs up. */
 export function sayTwiml(lines: { lang: ReplyLang; text: string }[]): string {
-  const says = lines.map(({ lang, text }) => `<Say language="${lang}" voice="Google.${VOICES[lang].voice}">${xmlEscape(text)}</Say>`);
+  const says = lines.map(({ lang, text }) => `<Say language="${lang}" voice="${SAY_VOICES[lang]}">${xmlEscape(text)}</Say>`);
   return `<?xml version="1.0" encoding="UTF-8"?><Response>${says.join("")}<Hangup/></Response>`;
 }
 

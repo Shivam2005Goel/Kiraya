@@ -7,10 +7,11 @@ import {
   MAX_TOOL_CALLS,
   REPLY_TIMEOUT_MS,
   SPOKEN_LINES,
-  SWITCH_AFTER_UTTERANCES,
-  SWITCH_NOW_WORDS,
+  SENTENCE_WORDS,
+  SWITCH_AFTER_SENTENCES,
   type ReplyLang,
 } from "./relay-config.ts";
+import { askedLang, heardLang } from "./language.ts";
 
 // One Conversation Relay WebSocket = one call. specs/05-voice-call.md
 
@@ -183,9 +184,10 @@ export class RelaySession {
     await this.stopReply();
     const said = text.trim();
     if (!said) return;
-    this.follow(lang, said);
+    const heard = heardLang(lang, said);
+    this.follow(heard, said);
     this.history.push({ role: "user", content: said });
-    this.note("tenant", said, lang?.startsWith("hi") ? "hi-IN" : lang?.startsWith("en") ? "en-IN" : undefined);
+    this.note("tenant", said, heard);
     this.startReply();
   }
 
@@ -236,7 +238,9 @@ export class RelaySession {
     const fillerTimer = setTimeout(() => {
       if (started || controller.signal.aborted) return;
       filler = `${lines.fillers[this.fillers++ % lines.fillers.length]} `;
-      say(filler, false);
+      // last: true, or Twilio holds it back until the rest of the reply arrives (seen on a real call, 2026-12-15).
+      say(filler, true);
+      tagged = false; // the reply itself is a new message and needs its voice tag
     }, this.deps.fillerAfterMs ?? FILLER_AFTER_MS);
     const timeout = setTimeout(() => {
       if (started || toolRan) return; // once a tool has saved something, let the reply finish
@@ -317,18 +321,16 @@ export class RelaySession {
     }, wait);
   }
 
-  /** Counts the tenant's language and switches replies on a full sentence, or enough short utterances in a row, in the other one. */
-  private follow(lang: string | undefined, said: string) {
-    const heard: ReplyLang | null = lang?.startsWith("hi") ? "hi-IN" : lang?.startsWith("en") ? "en-IN" : null;
-    if (!heard) return;
-    this.heard[heard]++;
-    this.otherLangStreak = heard === this.lang ? 0 : this.otherLangStreak + 1;
-    const fullSentence = said.split(/\s+/).length >= SWITCH_NOW_WORDS;
-    if (this.otherLangStreak >= SWITCH_AFTER_UTTERANCES || (this.otherLangStreak && fullSentence)) {
-      this.deps.log(`relay: interaction ${this.interactionId} switched to ${heard}`);
-      this.lang = heard;
-      this.otherLangStreak = 0;
-    }
+  /** Counts the tenant's language, and switches replies when they ask for the other one or keep speaking it in full sentences. */
+  private follow(heard: ReplyLang | undefined, said: string) {
+    if (heard) this.heard[heard]++;
+    if (heard === this.lang) this.otherLangStreak = 0;
+    else if (heard && said.split(/\s+/).length >= SENTENCE_WORDS) this.otherLangStreak++;
+    const next = askedLang(said) ?? (this.otherLangStreak >= SWITCH_AFTER_SENTENCES ? heard : undefined);
+    if (!next || next === this.lang) return;
+    this.deps.log(`relay: interaction ${this.interactionId} switched to ${next}`);
+    this.lang = next;
+    this.otherLangStreak = 0;
   }
 
   /** History for the model, with the reply-language note on the tenant's latest turn (not stored). */

@@ -1,3 +1,4 @@
+import { askedLang } from "./language.ts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ReplyFn } from "./agent.ts";
 import { FALLBACK_LINE_EN, SPOKEN_LINES } from "./relay-config.ts";
@@ -72,14 +73,14 @@ describe("RelaySession", () => {
     const { session, sent } = makeSession(scriptedReply([{ hang: true }, { tokens: ["Ji."] }]), {}, 600_000, hinglish);
     await session.receive(setup());
     await session.receive(prompt("Kitna baaki hai?"));
-    await vi.advanceTimersByTimeAsync(1499);
+    await vi.advanceTimersByTimeAsync(599);
     expect(texts(sent)).toEqual([]);
     await vi.advanceTimersByTimeAsync(1);
-    expect(texts(sent)).toEqual([{ type: "text", token: "जी, एक सेकंड। ", last: false }]);
-    await vi.advanceTimersByTimeAsync(8500);
+    expect(texts(sent)).toEqual([{ type: "text", token: "हम्म, अच्छा। ", last: true }]);
+    await vi.advanceTimersByTimeAsync(9400);
     await session.idle();
     expect(texts(sent).at(-1)).toEqual({ type: "text", token: SPOKEN_LINES["hi-IN"].slow, last: true });
-    expect(session.history.at(-1)).toEqual({ role: "assistant", content: `जी, एक सेकंड। ${SPOKEN_LINES["hi-IN"].slow}` });
+    expect(session.history.at(-1)).toEqual({ role: "assistant", content: `हम्म, अच्छा। ${SPOKEN_LINES["hi-IN"].slow}` });
 
     // A fast reply gets no filler, and the next filler would be a different one.
     sent.length = 0;
@@ -278,7 +279,7 @@ describe("RelaySession", () => {
     const hindi: RelaySessionDeps["callPrompt"] = async () => ({ system: "S", lang: "hi-IN", language: "hi" });
     const say = (voicePrompt: string, lang: string) => JSON.stringify({ type: "prompt", voicePrompt, last: true, lang });
 
-    it("tags each reply's first token with its voice, and switches after two utterances in the other language", async () => {
+    it("tags each reply's first token with its voice, and switches after two sentences in the other language", async () => {
       const seen: string[] = [];
       const reply: ReplyFn = async (history, _s, onToken) => {
         seen.push((history.at(-1) as { content: string }).content);
@@ -288,20 +289,41 @@ describe("RelaySession", () => {
       };
       const { session, sent, finish } = makeSession(reply, {}, undefined, hindi);
       await session.receive(setup());
-      const turns = [["हाँ जी", "hi"], ["okay", "en"], ["fine", "en"], ["अब हिंदी में बात करते हैं", "hi"], ["okay", "en"]] as const;
+      const turns = [["हाँ जी", "hi"], ["I will pay tomorrow", "en"], ["How much is it", "en"], ["अब हिंदी में बात करते हैं", "hi"], ["okay", "en"]] as const;
       for (const [line, lang] of turns) {
         await session.receive(say(line, lang));
         await session.idle();
       }
       const firsts = sent.filter((m) => m.type === "text" && m.lang).map((m) => (m as { lang: string }).lang);
-      // A lone "okay" doesn't flip it, two short ones in a row do, and a full sentence flips it at once.
+      // One sentence doesn't flip it, two in a row do, and asking for a language flips it at once.
       expect(firsts).toEqual(["hi-IN", "hi-IN", "en-IN", "hi-IN", "hi-IN"]);
       expect(sent.filter((m) => m.type === "text").length).toBe(15); // 3 per reply, only the first tagged
-      expect(seen.slice(0, 3)).toEqual(["हाँ जी\n[Reply in Hindi, in Devanagari.]", "okay\n[Reply in Hindi, in Devanagari.]", "fine\n[Reply in English.]"]);
+      expect(seen.slice(0, 3)).toEqual(["हाँ जी\n[Reply in Hindi, in Devanagari.]", "I will pay tomorrow\n[Reply in Hindi, in Devanagari.]", "How much is it\n[Reply in English.]"]);
       expect(session.history[0]).toEqual({ role: "user", content: "हाँ जी" }); // the note isn't stored
 
       await session.closeSession();
       expect(finish).toHaveBeenCalledWith(ID, { call: "en", tenant: "en" }, expect.any(Array));
+    });
+
+    it("stays in Hindi through a misheard first reply, short English words and Hinglish with no language label", async () => {
+      const { session, sent } = makeSession(async (_h, _s, onToken) => (onToken("a"), { outcome: "ok", text: "a" }), {}, undefined, hindi);
+      await session.receive(setup());
+      // The first real call (2026-12-15), then short words.
+      const turns = [["Yeah. She can bold round.", "en"], ["हां madam बताइए क्या मैंने rent दे दिया है?", "multi"], ["okay", "en"], ["yes", "en"], ["okay fine", "en"]] as const;
+      for (const [line, lang] of turns) {
+        await session.receive(say(line, lang));
+        await session.idle();
+      }
+      const langs = sent.filter((m) => m.type === "text" && m.lang).map((m) => (m as { lang: string }).lang);
+      expect(langs).toEqual(turns.map(() => "hi-IN"));
+    });
+
+    it("works out the language asked for by name", () => {
+      expect(askedLang("क्या आप English में बता सकते हैं?")).toBe("en-IN");
+      expect(askedLang("अच्छा तो क्या आप हिंदी में बता सकते हैं मुझे?")).toBe("hi-IN");
+      expect(askedLang("Sorry, I don't understand Hindi")).toBe("en-IN");
+      expect(askedLang("मुझे English नहीं आती")).toBe("hi-IN");
+      expect(askedLang("मैं कल तक दे दूंगा")).toBeUndefined();
     });
 
     it("speaks fixed lines in the reply language", async () => {
