@@ -143,7 +143,7 @@ export function createPaymentStore(db: Db, saveOutbound: PaymentStore["saveOutbo
   };
 }
 
-/** Sends this month's link on WhatsApp, for the agent's send_payment_link tool. */
+/** Sends this month's link by SMS, for the agent's send_payment_link tool. */
 export function createLinkSender(deps: { db: Db; razorpay: RazorpayCreds | null; send: (to: string, body: string) => Promise<SendResult>; saveOutbound: PaymentStore["saveOutbound"] }) {
   return async (tenantId: string): Promise<{ ok: true } | { ok: false; error: string }> => {
     if (!deps.razorpay) return { ok: false, error: "Payments aren't set up yet." };

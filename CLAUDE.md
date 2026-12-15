@@ -2,11 +2,11 @@
 
 ## Project overview
 
-**Kiraya** ("rent" in Hindi) is a rent-tracking app for Indian landlords. It replaces the Excel sheet: the landlord sees who has paid, and Kiraya chases the rest automatically. It sends WhatsApp reminders and makes AI voice calls in Hindi, English or Hinglish, then updates each tenant's record from the conversation.
+**Kiraya** ("rent" in Hindi) is a rent-tracking app for Indian landlords. It replaces the Excel sheet: the landlord sees who has paid, and Kiraya chases the rest automatically. It sends SMS reminders and makes AI voice calls in Hindi, English or Hinglish, then updates each tenant's record from the conversation.
 
 **Problem:** Landlords with many tenants track rent by hand, send reminders one by one, make awkward follow-up calls and lose track of who promised to pay when.
 
-**This app is for the landlord only.** Tenants never log in or use the app. They only receive WhatsApp messages and phone calls.
+**This app is for the landlord only.** Tenants never log in or use the app. They only receive SMS and phone calls.
 
 The landlord can:
 
@@ -22,7 +22,7 @@ The landlord can:
 
 - **Next.js** (App Router) + **TypeScript**, **Tailwind CSS** + **shadcn/ui**: landlord dashboard
 - **Node.js + TypeScript** (Fastify): voice server for TwiML, the Conversation Relay WebSocket, webhooks and the scheduler
-- **Twilio**: Voice, Conversation Relay, WhatsApp
+- **Twilio**: Voice, Conversation Relay, SMS (specs/16-sms.md; replaced WhatsApp)
 - **Google Gemini** (`gemini-3.5-flash-lite` by default): the AI agent, with tool use and streaming
 - **Supabase**: database, landlord login, realtime updates
 - **Razorpay Payment Links**: tenant payments, auto-confirmed by webhook
@@ -32,9 +32,9 @@ We are on free or low-cost plans. Do not add paid or new external services witho
 
 ## Key principles
 
-- **Twilio only for communication.** All calls and WhatsApp messages go through Twilio. Use Conversation Relay with Deepgram Flux (`multi`) for listening and Twilio-provided voices for speaking.
+- **Twilio only for communication.** All calls and SMS go through Twilio. Use Conversation Relay with Deepgram Flux (`multi`) for listening and Twilio-provided voices for speaking.
 - **Fast, natural calls.** Stream replies, keep them to 1–2 short sentences, and aim for under 1 second before the tenant hears a reply. Handle interruptions.
-- **Hinglish-native.** Reply in the tenant's language. Write Hindi in Devanagari (one exception: on WhatsApp, reply in Roman Hinglish to a tenant who writes it). Remember each tenant's preference.
+- **Hinglish-native.** Reply in the tenant's language. On calls, write Hindi in Devanagari. SMS use Roman Hinglish, because Devanagari more than doubles the cost. Remember each tenant's preference.
 - **Honest and polite.** The agent says it is the landlord's AI assistant. It calls only between 9 AM and 8 PM IST, never threatens, and stops if a tenant asks it to.
 - **The database is the truth.** The AI never invents amounts or dates; it reads and writes only through tools. Only a verified Razorpay webhook or the landlord (recording cash or direct UPI in the dashboard) records a payment; the AI never does.
 - **Laptop-first, works on phones, and fast.** The landlord mainly uses a laptop, so design every screen for a wide window first (columns, top navigation). Every screen must still work well on a phone down to 360px wide.
@@ -70,7 +70,7 @@ Build features in the order below. Each phase must meet its acceptance criteria 
 | 8 | Multilingual | Deepgram Flux `multi`, Hindi and English voices, mid-call switching, saved preference | Hindi and Hinglish calls sound natural |
 | 9 | Call records | Transcript, recording, structured summary, automatic status update, call history | Every call is reviewable on the tenant page |
 | 10 | WhatsApp | Reminder templates (Sandbox first), AI handling of tenant replies | Reminders delivered and replies handled |
-| 11 | Payments | Razorpay links (full or partial) sent on WhatsApp, including mid-call; verified webhook; receipts | Payment through the link marks the tenant as paid |
+| 11 | Payments | Razorpay links (full or partial) sent by SMS, including mid-call; verified webhook; receipts | Payment through the link marks the tenant as paid |
 | 12 | Scheduler | Reminder ladder (due − 3 days, due date, due + 2 days, promise + 1 day); 9 AM–8 PM IST; max 1 call per day; opt-out | Full reminder cycle runs without manual action |
 | 13 | Realtime and alerts | Live status updates; alerts for broken promises, disputes, issues, payments needing verification | Dashboard updates without a page refresh |
 | 14 | Call handling | Voicemail detection and retry, transfer to landlord, inbound caller recognition | Edge cases handled gracefully |

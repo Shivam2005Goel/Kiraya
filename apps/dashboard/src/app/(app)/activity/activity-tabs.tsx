@@ -45,7 +45,7 @@ export function ActivityTabs({ calls, messages }: { calls: ActivityCallRow[]; me
         </TabsTrigger>
         <TabsTrigger value="whatsapp">
           <MessageCircleIcon aria-hidden className="size-4" />
-          WhatsApp
+          Messages
           <TabBadge count={messages.length} />
         </TabsTrigger>
       </TabsList>
@@ -162,7 +162,7 @@ export function ActivityTabs({ calls, messages }: { calls: ActivityCallRow[]; me
             })}
           </ul>
         ) : (
-          <EmptyState text="No WhatsApp messages logged yet." />
+          <EmptyState text="No messages logged yet." />
         )}
       </TabsContent>
     </Tabs>

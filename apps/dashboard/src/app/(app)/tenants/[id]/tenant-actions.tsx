@@ -51,7 +51,7 @@ export function TenantActions({
             <p className="text-sm text-muted-foreground">
               {paused
                 ? "Reminders and AI voice calls are currently paused for this tenant."
-                : "Pause WhatsApp reminders and scheduled AI voice calls without archiving the tenant."}
+                : "Pause SMS reminders and scheduled AI voice calls without archiving the tenant."}
             </p>
           </div>
           <Button
@@ -98,7 +98,7 @@ export function TenantActions({
             Danger zone
           </h3>
           <p className="text-sm text-muted-foreground">
-            Permanently delete {name} and all their rent cycles, payments, calls, and WhatsApp history.
+            Permanently delete {name} and all their rent cycles, payments, calls, and message history.
           </p>
         </div>
         <DeleteTenant id={id} name={name} />

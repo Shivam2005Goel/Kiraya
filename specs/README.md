@@ -27,6 +27,7 @@ Status values: **Not written** · **Draft** (written, not yet agreed) · **Appro
 | 13 | Realtime and alerts | [13-realtime-alerts.md](13-realtime-alerts.md) | Built; migration applied; a live check pending |
 | 14 | Call handling | [14-call-handling.md](14-call-handling.md) | Built; real-phone test on hold (Conversation Relay not on trial) |
 | 15 | Hardening and deployment | [15-hardening-deployment.md](15-hardening-deployment.md) | Code done; deploy needs your accounts (checklist in spec) |
+| 16 | SMS instead of WhatsApp | [16-sms.md](16-sms.md) | Built |
 
 Phases 1–9 form the core product.
 
@@ -75,7 +76,7 @@ The full rules are in [`CLAUDE.md`](../CLAUDE.md#key-principles). In short:
 - **The database is the truth.** The AI reads and writes only through tools and never invents amounts or dates.
 - **Only a verified Razorpay webhook or the landlord records a payment.** The AI never does.
 - **Honest and polite calls.** The agent says it is the landlord's AI assistant, calls only between 9 AM and 8 PM IST, never threatens, and stops if asked.
-- **Twilio only** for calls and WhatsApp.
+- **Twilio only** for calls and SMS.
 - **Mobile-first.** Every screen works on a 360px-wide screen.
 - **Private by default.** Verify webhook signatures, keep secrets on the server, and follow India's DPDP rules for tenant data.
 - **Free or low-cost plans.** No new paid or external services without asking.

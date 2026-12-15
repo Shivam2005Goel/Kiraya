@@ -68,7 +68,7 @@ Measure on real calls once Conversation Relay is enabled. The voice server logs 
    3. Variables:
       - `NODE_ENV=production`
       - `NEXT_PUBLIC_SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`
-      - `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_PHONE_NUMBER`, `TWILIO_WHATSAPP_FROM`
+      - `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_PHONE_NUMBER`
       - `GEMINI_API_KEY`, `GEMINI_MODEL`
       - `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_SECRET`
       - `PUBLIC_VOICE_URL`, `DASHBOARD_URL`, `LANDLORD_PHONE`
@@ -78,12 +78,12 @@ Measure on real calls once Conversation Relay is enabled. The voice server logs 
    2. Variables:
       - `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`
       - `DASHBOARD_URL` (the Vercel URL)
-      - `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_WHATSAPP_FROM`
+      - `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_PHONE_NUMBER`
       - `PUBLIC_VOICE_URL`
       - `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`
 4. **Twilio**
    1. Phone number → Voice → "A call comes in": `POST https://<railway>/twilio/incoming`.
-   2. WhatsApp sender (Sandbox for now) → "When a message comes in": `POST https://<railway>/twilio/whatsapp`.
+   2. Only if you return to WhatsApp (messages are SMS now, [16-sms.md](16-sms.md)): WhatsApp sender → "When a message comes in": `POST https://<railway>/twilio/whatsapp`.
    3. Upgrade from trial when ready: Conversation Relay, calls to unverified numbers and signed requests all need a paid account. Verify `LANDLORD_PHONE` while on trial.
    4. Production WhatsApp: register a WhatsApp Business sender, create a Messaging Service, and submit the four reminder texts (`packages/shared/src/reminders.ts`), the payment-link message and the receipt as **Utility** templates. Sending outside the 24-hour window then needs a small change to send by `contentSid`.
 5. **Razorpay**
@@ -92,7 +92,7 @@ Measure on real calls once Conversation Relay is enabled. The voice server logs 
 6. **Smoke test on production**
    1. `GET https://<railway>/health` returns `{"ok":true}`.
    2. Log in to the dashboard and add yourself as a tenant.
-   3. Send a reminder, reply on WhatsApp, pay with a test card, and watch the dashboard update live.
+   3. Send a reminder by SMS, pay with a test card, and watch the dashboard update live.
    4. Once Conversation Relay works: run `npm run call -- <your-tenant-id>` locally against production, and call the Twilio number from your phone.
 
 ## Acceptance criteria

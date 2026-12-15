@@ -4,7 +4,7 @@ export * from "./env.ts";
 export * from "./money.ts";
 export * from "./names.ts";
 export * from "./reminders.ts";
-export * from "./whatsapp.ts";
+export * from "./sms.ts";
 export * from "./payment.ts";
 export * from "./payment-links.ts";
 export * from "./razorpay.ts";

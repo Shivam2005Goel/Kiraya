@@ -1,6 +1,6 @@
 import { formatINR } from "./money.ts";
-import { hindiName } from "./names.ts";
 import { createPaymentLink, cancelPaymentLink, type RazorpayCreds } from "./razorpay.ts";
+import { plainSms } from "./sms.ts";
 
 // One open payment link per rent month, reused while it still matches the balance. specs/11-payments.md
 
@@ -69,21 +69,25 @@ export async function ensurePaymentLink(creds: RazorpayCreds, store: LinkStore, 
 
 /** The line added to reminders, and the message for Send payment link. */
 export function payLine(url: string, language: "hi" | "en"): string {
-  return language === "en" ? `Pay here (UPI or card): ${url}` : `यहाँ pay करें (UPI या card): ${url}`;
+  return language === "en" ? `Pay: ${url}` : `Pay karein: ${url}`;
 }
 
+const SIGN = "- Kiran (AI assistant, Kiraya)";
+
 export function linkMessage(f: { tenantName: string | null; month: string; balance: string; url: string }, language: "hi" | "en"): string {
-  if (language === "en")
-    return `Hello ${f.tenantName ? `${f.tenantName} ji` : "there"}, here is the link for the ${f.month} rent (${f.balance}). You can pay all of it or part of it.\n${payLine(f.url, "en")}\n\n— Kiran (AI assistant, Kiraya)`;
-  return `नमस्ते ${f.tenantName ? `${hindiName(f.tenantName)} जी` : "जी"}, ${f.month} के rent (${f.balance}) का link यह है। आप पूरा या थोड़ा-थोड़ा भी भेज सकते हैं।\n${payLine(f.url, "hi")}\n\n— Kiran (AI assistant, Kiraya)`;
+  return plainSms(
+    language === "en"
+      ? `Hello${f.tenantName ? ` ${f.tenantName} ji` : ""}, pay the ${f.month} rent (${f.balance}) here, in full or in parts: ${f.url}\n${SIGN}`
+      : `Namaste${f.tenantName ? ` ${f.tenantName}` : ""} ji, ${f.month} ka rent (${f.balance}) yahan pay karein, poora ya thoda-thoda: ${f.url}\n${SIGN}`,
+  );
 }
 
 export function receiptMessage(f: { amountPaise: number; month: string; remainingPaise: number; ref: string }, language: "hi" | "en"): string {
   const amount = formatINR(f.amountPaise);
-  if (language === "en") {
-    const rest = f.remainingPaise > 0 ? `Remaining: ${formatINR(f.remainingPaise)}.` : `The ${f.month} rent is fully paid.`;
-    return `${amount} received for the ${f.month} rent, thank you. ${rest}\nRef: ${f.ref}\n\n— Kiran (AI assistant, Kiraya)`;
-  }
-  const rest = f.remainingPaise > 0 ? `बाकी: ${formatINR(f.remainingPaise)}।` : `${f.month} का rent पूरा हो गया।`;
-  return `${f.month} के rent के लिए ${amount} मिल गए, धन्यवाद। ${rest}\nRef: ${f.ref}\n\n— Kiran (AI assistant, Kiraya)`;
+  const left = formatINR(f.remainingPaise);
+  return plainSms(
+    language === "en"
+      ? `${amount} received for the ${f.month} rent, thank you. ${f.remainingPaise > 0 ? `Remaining: ${left}.` : `The ${f.month} rent is fully paid.`} Ref: ${f.ref}\n${SIGN}`
+      : `${f.month} ke rent ke liye ${amount} mil gaye, dhanyavaad. ${f.remainingPaise > 0 ? `Baaki: ${left}.` : `${f.month} ka rent poora ho gaya.`} Ref: ${f.ref}\n${SIGN}`,
+  );
 }

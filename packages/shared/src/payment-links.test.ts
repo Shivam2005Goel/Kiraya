@@ -96,8 +96,8 @@ describe("parseLinkWebhook", () => {
 
 describe("messages", () => {
   it("writes the link message and receipts in both languages", () => {
-    expect(linkMessage({ tenantName: "Ravi", month: "December", balance: "₹7,000", url: "https://rzp.io/x" }, "hi")).toContain("नमस्ते रवि जी, December के rent (₹7,000) का link यह है।");
-    expect(receiptMessage({ amountPaise: 500000, month: "December", remainingPaise: 200000, ref: "pay_1" }, "en")).toContain("₹5,000 received for the December rent, thank you. Remaining: ₹2,000.");
-    expect(receiptMessage({ amountPaise: 200000, month: "December", remainingPaise: 0, ref: "pay_2" }, "hi")).toContain("December का rent पूरा हो गया।");
+    expect(linkMessage({ tenantName: "Ravi", month: "December", balance: "₹7,000", url: "https://rzp.io/x" }, "hi")).toContain("Namaste Ravi ji, December ka rent (Rs 7,000) yahan pay karein");
+    expect(receiptMessage({ amountPaise: 500000, month: "December", remainingPaise: 200000, ref: "pay_1" }, "en")).toContain("Rs 5,000 received for the December rent, thank you. Remaining: Rs 2,000.");
+    expect(receiptMessage({ amountPaise: 200000, month: "December", remainingPaise: 0, ref: "pay_2" }, "hi")).toContain("December ka rent poora ho gaya.");
   });
 });

@@ -74,10 +74,10 @@ const STOP_CONTACT = {
 };
 export const WHATSAPP_TOOL_DECLARATIONS = [...TOOL_DECLARATIONS.filter((t) => t.name !== "end_call"), STOP_CONTACT];
 
-/** Sends this month's Razorpay link on WhatsApp (specs/11-payments.md). No arguments: the month and amount come from the database. */
+/** Sends this month's Razorpay link by SMS (specs/11-payments.md). No arguments: the month and amount come from the database. */
 const SEND_PAYMENT_LINK = {
   name: "send_payment_link",
-  description: "Send the tenant a payment link for this month's rent on WhatsApp (they can pay all or part by UPI or card). Only when they ask for it or agree to it.",
+  description: "Send the tenant a payment link for this month's rent by SMS (they can pay all or part by UPI or card). Only when they ask for it or agree to it.",
 };
 
 /** Puts the call through to the landlord (specs/14-call-handling.md). Calls only, and only when LANDLORD_PHONE is set. */
@@ -215,7 +215,7 @@ export function createToolKit(
   tools.send_payment_link = async () => {
     const sent = await sendLink!();
     if (!sent.ok) return { response: { error: `Couldn't send the link: ${sent.error} Say the landlord will share it.` }, note: `Payment link not sent: ${sent.error}` };
-    return { response: { result: "Payment link sent to the tenant's WhatsApp. Tell them it's there and they can pay all or part." }, note: "Payment link sent on WhatsApp" };
+    return { response: { result: "Payment link sent to the tenant by SMS. Tell them to check their messages and they can pay all or part." }, note: "Payment link sent by SMS" };
   };
 
   tools.transfer_to_landlord = async () => ({

@@ -116,7 +116,7 @@ export function TenantWorkspace({
         </TabsTrigger>
         <TabsTrigger value="whatsapp">
           <MessageCircleIcon aria-hidden className="size-4" />
-          <span>WhatsApp</span>
+          <span>Messages</span>
           <CountPill count={messages.length} />
         </TabsTrigger>
         <TabsTrigger value="manage">
@@ -282,15 +282,15 @@ export function TenantWorkspace({
         <CallsList tenantId={tenantId} calls={calls} />
       </TabsContent>
 
-      {/* WHATSAPP TAB */}
+      {/* MESSAGES TAB */}
       <TabsContent value="whatsapp" className="space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 className="flex items-center gap-2 text-base font-semibold tracking-tight">
               <MessageCircleIcon aria-hidden className="size-4 text-emerald-600" />
-              WhatsApp thread
+              Messages
             </h2>
-            <p className="text-xs text-muted-foreground">Outbound reminders and tenant replies.</p>
+            <p className="text-xs text-muted-foreground">Reminders, payment links and receipts sent by SMS.</p>
           </div>
           <ReminderDrawer
             tenantId={tenantId}

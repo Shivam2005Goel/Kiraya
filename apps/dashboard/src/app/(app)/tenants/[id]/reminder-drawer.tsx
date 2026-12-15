@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Drawer, DrawerContent, DrawerDescription, DrawerHeader, DrawerTitle, DrawerTrigger } from "@/components/ui/drawer";
 import { sendReminder } from "../actions";
 
-/** Send reminder on WhatsApp, with a preview (specs/10-whatsapp.md). `preview` null means it can't be sent; `reason` says why. */
+/** Send reminder by SMS, with a preview (specs/16-sms.md). `preview` null means it can't be sent; `reason` says why. */
 export function ReminderDrawer({
   tenantId,
   preview,
@@ -49,7 +49,7 @@ export function ReminderDrawer({
         <div className="mx-auto w-full max-w-md overflow-y-auto px-4 pb-6">
           <DrawerHeader className="px-0">
             <DrawerTitle>Send reminder</DrawerTitle>
-            <DrawerDescription>The tenant gets this on WhatsApp.</DrawerDescription>
+            <DrawerDescription>The tenant gets this as an SMS. They can&apos;t reply to it.</DrawerDescription>
           </DrawerHeader>
           <p className="whitespace-pre-wrap rounded-2xl bg-muted p-3.5 text-sm leading-relaxed">{preview}</p>
           {withLink ? <p className="mt-2.5 text-xs text-muted-foreground">A payment link for the balance is added at the end.</p> : null}
@@ -67,7 +67,7 @@ export function ReminderDrawer({
               })
             }
           >
-            {pending ? "Sending…" : "Send on WhatsApp"}
+            {pending ? "Sending…" : "Send SMS"}
           </Button>
         </div>
       </DrawerContent>

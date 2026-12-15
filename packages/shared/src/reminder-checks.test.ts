@@ -14,12 +14,12 @@ describe("reminderFor", () => {
   it("builds the overdue reminder with the balance, in Hindi for Hinglish tenants", () => {
     const r = reminderFor(rows(), NOON);
     expect(r).toMatchObject({ ok: true, kind: "overdue", phone: "+919812345678", language: "hi" });
-    expect(r.ok && r.text).toContain("नमस्ते रवि जी, Flat 2B का December का rent ₹7,000 अभी बाकी है (due 10 December)");
+    expect(r.ok && r.text).toContain("Namaste Ravi ji, Flat 2B ka December ka rent Rs 7,000 abhi baaki hai (due 10 December)");
   });
 
   it("follows up a broken promise in English", () => {
     const r = reminderFor(rows({ latestPromise: { status: "broken", amount_paise: 700000, promised_date: "2026-12-11" } }, { language: "en" }), NOON);
-    expect(r.ok && r.text).toContain("you had said you would pay ₹7,000 by 11 December");
+    expect(r.ok && r.text).toContain("you had said you would pay Rs 7,000 by 11 December");
   });
 
   it("refuses demo, archived and paused tenants, late hours, and when nothing is due", () => {

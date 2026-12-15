@@ -56,7 +56,7 @@ export default async function ActivityPage() {
       <div>
         <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">Activity</h1>
         <p className="mt-0.5 text-sm text-muted-foreground">
-          Recent AI voice calls and WhatsApp conversations across all tenants.
+          Recent AI voice calls and text messages across all tenants.
         </p>
       </div>
 

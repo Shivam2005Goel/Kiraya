@@ -1,4 +1,4 @@
-import { istToday, normalizePhone, type SendResult, whatsappErrorReason } from "@kiraya/shared";
+import { istToday, normalizePhone, type SendResult, smsErrorReason } from "@kiraya/shared";
 import type { History, ReplyFn, ToolKit } from "./agent.ts";
 import { buildWhatsAppPrompt, type CallContext, type TenantLanguage } from "./call-context.ts";
 
@@ -129,7 +129,7 @@ export function createWhatsAppHandler(deps: WhatsAppDeps) {
       const status = params.MessageStatus;
       if (!sid) return;
       if (status === "sent" || status === "delivered" || status === "read") await deps.store.applyStatus(sid, "completed", null);
-      else if (status === "failed" || status === "undelivered") await deps.store.applyStatus(sid, "failed", whatsappErrorReason(params.ErrorCode ? Number(params.ErrorCode) : null));
+      else if (status === "failed" || status === "undelivered") await deps.store.applyStatus(sid, "failed", smsErrorReason(params.ErrorCode ? Number(params.ErrorCode) : null));
     },
   };
 }

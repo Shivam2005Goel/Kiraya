@@ -37,7 +37,7 @@ export async function createPaymentLink(creds: RazorpayCreds, link: NewLink): Pr
       reference_id: link.referenceId,
       description: link.description.slice(0, 2048),
       customer: link.customer,
-      notify: { sms: false, email: false }, // we send it on WhatsApp
+      notify: { sms: false, email: false }, // we send it by SMS
       reminder_enable: false,
       expire_by: Math.floor(link.expireBy.getTime() / 1000),
       notes: link.notes,

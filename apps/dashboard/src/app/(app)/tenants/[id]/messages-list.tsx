@@ -15,13 +15,13 @@ export type MessageRow = {
 
 const SENT_LABEL: Partial<Record<Enums<"interaction_status">, string>> = { queued: "Sending", completed: "Sent" };
 
-/** The WhatsApp conversation, oldest first (specs/10-whatsapp.md). */
+/** Text messages with the tenant, oldest first (specs/16-sms.md). */
 export function MessagesList({ messages }: { messages: MessageRow[] }) {
   if (!messages.length) {
     return (
       <div className="flex flex-col items-center gap-2 rounded-2xl border border-dashed bg-card/60 px-6 py-10 text-center text-sm text-muted-foreground">
         <MessageCircleIcon aria-hidden className="size-6 text-muted-foreground/60" />
-        <p>No WhatsApp messages yet.</p>
+        <p>No messages yet.</p>
       </div>
     );
   }

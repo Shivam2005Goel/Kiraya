@@ -2,7 +2,6 @@ import {
   ArrowRightIcon,
   BellRingIcon,
   BotIcon,
-  CheckCheckIcon,
   CheckIcon,
   Clock3Icon,
   HandIcon,
@@ -21,7 +20,7 @@ import { cn } from "@/lib/utils";
 export const metadata: Metadata = {
   title: "Kiraya · Rent, collected without the chasing",
   description:
-    "Kiraya shows who has paid rent this month and follows up with the rest: WhatsApp reminders and polite AI calls in Hindi, English or Hinglish.",
+    "Kiraya shows who has paid rent this month and follows up with the rest: SMS reminders and polite AI calls in Hindi, English or Hinglish.",
 };
 
 const enter = "motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-bottom-6 motion-safe:duration-700 motion-safe:fill-mode-both";
@@ -81,14 +80,14 @@ function Hero() {
         <div className={cn("space-y-7", enter)}>
           <p className="inline-flex items-center gap-2 rounded-full bg-card/80 px-3 py-1 text-xs font-medium text-foreground/75 shadow-soft ring-1 ring-foreground/[0.06] backdrop-blur">
             <span className="size-1.5 rounded-full bg-emerald-500" aria-hidden />
-            WhatsApp reminders + AI calls in हिंदी, English, Hinglish
+            SMS reminders + AI calls in हिंदी, English, Hinglish
           </p>
           <h1 className="text-[2.6rem] leading-[1.04] font-semibold tracking-[-0.035em] text-balance sm:text-6xl lg:text-[4.25rem]">
             Rent comes in.{" "}
             <span className="bg-linear-to-r from-blue-600 via-indigo-600 to-violet-600 bg-clip-text text-transparent">You don&apos;t chase it.</span>
           </h1>
           <p className="max-w-xl text-lg leading-relaxed text-foreground/70 text-pretty">
-            Kiraya shows who has paid this month and follows up with everyone else: a WhatsApp reminder first, then a polite AI call in
+            Kiraya shows who has paid this month and follows up with everyone else: an SMS reminder first, then a polite AI call in
             the tenant&apos;s own language. Every promise and payment lands on your phone.
           </p>
           <div className="flex flex-wrap items-center gap-3">
@@ -245,17 +244,13 @@ function HowItWorks() {
               </div>
             </div>
           </Step>
-          <Step n={2} icon={MessageCircleIcon} title="Kiraya reminds them" body="On WhatsApp, in their language, with a payment link.">
-            <div className="space-y-2 rounded-xl bg-[#efe7dd] p-3 text-[0.8125rem] leading-snug">
+          <Step n={2} icon={MessageCircleIcon} title="Kiraya reminds them" body="By SMS, in simple Hinglish or English, with a payment link.">
+            <div className="space-y-2 rounded-xl bg-muted/70 p-3 text-[0.8125rem] leading-snug">
               <p className="max-w-[88%] rounded-lg rounded-tl-sm bg-white p-2.5 shadow-sm">
-                नमस्ते रवि जी, दिसंबर का किराया ₹24,000 बाकी है।{" "}
-                <span className="mt-1.5 block rounded-md bg-blue-50 px-2 py-1 text-center font-medium text-blue-700">Pay ₹24,000</span>
+                Namaste Ravi ji, Flat 2B ka December ka rent Rs 24,000 aaj due hai.
+                <span className="mt-1 block font-medium text-blue-700 underline">Pay karein: payment link</span>
               </p>
-              <p className="ml-auto max-w-[75%] rounded-lg rounded-tr-sm bg-[#d9fdd3] p-2.5 shadow-sm">15 tak kar dunga</p>
-              <p className="max-w-[88%] rounded-lg rounded-tl-sm bg-white p-2.5 shadow-sm">
-                Theek hai, 15 Dec note kar liya. Dhanyavaad!
-                <CheckCheckIcon aria-hidden className="ml-1 inline size-3.5 text-sky-500" />
-              </p>
+              <p className="text-xs text-muted-foreground">Delivered</p>
             </div>
           </Step>
           <Step n={3} icon={WalletIcon} title="They pay, it updates" body="A verified payment marks the month paid and sends a receipt.">
@@ -269,7 +264,7 @@ function HowItWorks() {
               </div>
               <div className="flex items-center gap-2 rounded-xl border border-dashed p-3 text-xs text-muted-foreground">
                 <CheckIcon aria-hidden className="size-4 text-emerald-600" />
-                Receipt sent on WhatsApp
+                Receipt sent by SMS
               </div>
             </div>
           </Step>

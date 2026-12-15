@@ -1,4 +1,4 @@
-import { ensurePaymentLink, EnvError, istToday, parseEnv, sendWhatsApp, voiceEnvSchema } from "@kiraya/shared";
+import { ensurePaymentLink, EnvError, istToday, parseEnv, sendSms, voiceEnvSchema } from "@kiraya/shared";
 import { createReplyFn } from "./agent.ts";
 import { loadCallContext, loadTenantContext } from "./call-context.ts";
 import { createCallStore } from "./call-store.ts";
@@ -35,8 +35,8 @@ const store = createCallStore(db);
 const reply = createReplyFn({ apiKey: env.GEMINI_API_KEY, model: env.GEMINI_MODEL, log: (msg) => console.warn(`[voice] ${msg}`) });
 const whatsappStore = createWhatsAppStore(db);
 const sendText = (to: string, body: string) =>
-  sendWhatsApp(
-    { accountSid: env.TWILIO_ACCOUNT_SID, authToken: env.TWILIO_AUTH_TOKEN, from: env.TWILIO_WHATSAPP_FROM },
+  sendSms(
+    { accountSid: env.TWILIO_ACCOUNT_SID, authToken: env.TWILIO_AUTH_TOKEN, from: env.TWILIO_PHONE_NUMBER },
     { to, body, statusCallback: publicUrl(env.PUBLIC_VOICE_URL, "/twilio/message-status") },
   );
 // Payments (specs/11-payments.md) stay off until the Razorpay keys are set.
@@ -44,6 +44,8 @@ const razorpay = env.RAZORPAY_KEY_ID && env.RAZORPAY_KEY_SECRET ? { keyId: env.R
 if (!razorpay || !env.RAZORPAY_WEBHOOK_SECRET) console.warn("[voice] Razorpay keys not set: payment links and the payment webhook are off");
 const sendLink = createLinkSender({ db, razorpay, send: sendText, saveOutbound: whatsappStore.saveOutbound });
 const linkFor = (tenantId: string) => (razorpay ? () => sendLink(tenantId) : undefined);
+// Messages go out by SMS (specs/16-sms.md). The WhatsApp reply agent stays for a later return to WhatsApp; nothing reaches it
+// unless Twilio's WhatsApp webhook is set. Its applyStatus also records SMS delivery.
 const whatsapp = createWhatsAppHandler({
   store: whatsappStore,
   loadContext: (tenantId) => loadTenantContext(db, tenantId),

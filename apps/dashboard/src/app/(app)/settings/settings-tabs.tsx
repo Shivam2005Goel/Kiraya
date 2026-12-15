@@ -62,11 +62,11 @@ export function SettingsTabs({
         <div className="grid gap-4 sm:grid-cols-2">
           <ChannelCard
             icon={PhoneCallIcon}
-            title="Twilio Voice & WhatsApp"
+            title="Twilio Voice & SMS"
             active={twilioReady}
             description={
               twilioReady
-                ? "Connected for outbound WhatsApp reminders, replies, and AI voice calls."
+                ? "Connected for outbound SMS reminders and AI voice calls."
                 : "Twilio credentials are incomplete in this environment."
             }
           />

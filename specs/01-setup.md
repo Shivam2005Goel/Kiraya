@@ -88,7 +88,6 @@ kiraya/
 | `TWILIO_ACCOUNT_SID` | voice | yes | |
 | `TWILIO_AUTH_TOKEN` | voice | yes | Also used to verify Twilio signatures |
 | `TWILIO_PHONE_NUMBER` | voice | yes | E.164, e.g. `+1…` or `+91…` |
-| `TWILIO_WHATSAPP_FROM` | voice | yes | Sandbox number first, e.g. `whatsapp:+14155238886` |
 | `GEMINI_API_KEY` | voice | yes | Google AI Studio key |
 | `GEMINI_MODEL` | voice | yes | Default `gemini-3.5-flash-lite` |
 | `RAZORPAY_KEY_ID` | voice | from phase 11 | Test mode key |

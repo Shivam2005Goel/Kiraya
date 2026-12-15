@@ -125,7 +125,7 @@ describe("tools", () => {
     let ok = true;
     const kit = createToolKit(fakeDb().db, SCOPE, NOW, "call", async () => (ok ? { ok: true } : { ok: false, error: "Nothing is due." }));
     expect(kit.declarations.map((d) => (d as { name: string }).name)).toContain("send_payment_link");
-    expect(await kit.run("send_payment_link", {})).toMatchObject({ note: "Payment link sent on WhatsApp" });
+    expect(await kit.run("send_payment_link", {})).toMatchObject({ note: "Payment link sent by SMS" });
     ok = false;
     expect((await kit.run("send_payment_link", {})).response.error).toContain("Nothing is due.");
   });

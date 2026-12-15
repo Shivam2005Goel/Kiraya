@@ -8,7 +8,7 @@ const inter = Inter({ subsets: ["latin"], variable: "--font-sans" });
 
 export const metadata: Metadata = {
   title: "Kiraya",
-  description: "Kiraya tracks who has paid rent and chases the rest with WhatsApp reminders and polite AI calls in Hindi, English or Hinglish.",
+  description: "Kiraya tracks who has paid rent and chases the rest with SMS reminders and polite AI calls in Hindi, English or Hinglish.",
 };
 
 export const viewport: Viewport = {

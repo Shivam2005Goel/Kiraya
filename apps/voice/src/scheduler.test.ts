@@ -63,7 +63,7 @@ describe("runScheduler", () => {
     const t = setup([item("t1")]);
     expect(await t.run()).toEqual({ messages: 1, calls: 1 });
     expect(t.sent[0]).toContain("is still pending (due 10 December)");
-    expect(t.sent[0]).toContain("Pay here (UPI or card): https://rzp.io/x");
+    expect(t.sent[0]).toContain("Pay: https://rzp.io/x");
     expect(await t.run()).toEqual({ messages: 0, calls: 0 }); // already sent, already called today
     expect(t.calls).toEqual(["t1"]);
   });

@@ -10,7 +10,7 @@ export const metadata: Metadata = { title: "Settings · Kiraya" };
 export default async function SettingsPage() {
   const { landlord, user } = await requireLandlord();
   const env = getEnv();
-  const twilioReady = Boolean(env.TWILIO_ACCOUNT_SID && env.TWILIO_AUTH_TOKEN && env.TWILIO_WHATSAPP_FROM);
+  const twilioReady = Boolean(env.TWILIO_ACCOUNT_SID && env.TWILIO_AUTH_TOKEN && env.TWILIO_PHONE_NUMBER);
   const razorpayReady = razorpayCreds() !== null;
   const memberSince = formatDate(istToday(new Date(landlord.created_at)));
 

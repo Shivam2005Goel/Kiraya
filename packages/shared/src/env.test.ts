@@ -7,7 +7,6 @@ const validVoiceEnv = {
   TWILIO_ACCOUNT_SID: "AC" + "0".repeat(32),
   TWILIO_AUTH_TOKEN: "twilio-secret-value",
   TWILIO_PHONE_NUMBER: "+14155550123",
-  TWILIO_WHATSAPP_FROM: "whatsapp:+14155238886",
   GEMINI_API_KEY: "gemini-secret-value",
   RAZORPAY_KEY_ID: "rzp_test_123",
   RAZORPAY_KEY_SECRET: "razorpay-secret-value",

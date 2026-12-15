@@ -1,7 +1,8 @@
 import type { Db } from "./db.ts";
 import type { WhatsAppStore } from "./whatsapp.ts";
 
-// WhatsApp messages as `interactions` rows (channel = whatsapp), via the service-role client. specs/10-whatsapp.md
+// Text messages as `interactions` rows, via the service-role client. specs/10-whatsapp.md, specs/16-sms.md
+// shortcut: SMS rows also use channel = 'whatsapp'; add an 'sms' value if both are ever used together.
 export function createWhatsAppStore(db: Db): WhatsAppStore {
   const now = () => new Date().toISOString();
   return {

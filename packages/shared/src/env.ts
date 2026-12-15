@@ -14,7 +14,6 @@ export const voiceEnvSchema = z.object({
   TWILIO_ACCOUNT_SID: z.string().regex(/^AC[0-9a-fA-F]{32}$/, "must start with AC"),
   TWILIO_AUTH_TOKEN: z.string().min(1),
   TWILIO_PHONE_NUMBER: e164,
-  TWILIO_WHATSAPP_FROM: z.string().regex(/^whatsapp:\+[1-9]\d{6,14}$/, "must look like whatsapp:+14155238886"),
 
   GEMINI_API_KEY: z.string().min(1),
   GEMINI_MODEL: z.string().min(1).default("gemini-3.5-flash-lite"),
@@ -41,8 +40,8 @@ export const dashboardEnvSchema = z.object({
   // Server-only: the dashboard streams call recordings from Twilio (specs/09-call-records.md).
   TWILIO_ACCOUNT_SID: voiceEnvSchema.shape.TWILIO_ACCOUNT_SID,
   TWILIO_AUTH_TOKEN: voiceEnvSchema.shape.TWILIO_AUTH_TOKEN,
-  // The Send reminder button sends WhatsApp messages; statuses come back to the voice server (specs/10-whatsapp.md).
-  TWILIO_WHATSAPP_FROM: voiceEnvSchema.shape.TWILIO_WHATSAPP_FROM,
+  // The Send reminder button sends SMS from this number; statuses come back to the voice server (specs/16-sms.md).
+  TWILIO_PHONE_NUMBER: voiceEnvSchema.shape.TWILIO_PHONE_NUMBER,
   PUBLIC_VOICE_URL: voiceEnvSchema.shape.PUBLIC_VOICE_URL,
   // Payment links from the dashboard (specs/11-payments.md). Optional: without them, links are off.
   RAZORPAY_KEY_ID: voiceEnvSchema.shape.RAZORPAY_KEY_ID,

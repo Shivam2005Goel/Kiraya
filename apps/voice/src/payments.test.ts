@@ -52,7 +52,7 @@ describe("applyLinkEvent", () => {
     await t.apply(event()); // Razorpay sends it again
     expect(t.log.filter((l) => l.startsWith("payment:"))).toEqual(["payment:pay_1:500000:c1:Paid by UPI through the payment link"]);
     expect(t.sent).toHaveLength(1);
-    expect(t.sent[0]).toContain("₹5,000 received for the December 2026 rent, thank you. Remaining: ₹2,000.");
+    expect(t.sent[0]).toContain("Rs 5,000 received for the December 2026 rent, thank you. Remaining: Rs 2,000.");
   });
 
   it("on the final payment, resolves open payment claims", async () => {

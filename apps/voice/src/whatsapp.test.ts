@@ -139,9 +139,9 @@ describe("WhatsApp handler", () => {
 
   it("maps delivery statuses", async () => {
     const t = setup();
-    for (const [MessageStatus, ErrorCode] of [["queued", ""], ["delivered", ""], ["read", ""], ["undelivered", "63016"]])
+    for (const [MessageStatus, ErrorCode] of [["queued", ""], ["delivered", ""], ["read", ""], ["undelivered", "30003"]])
       await t.handler.applyStatus({ MessageSid: `SM-${MessageStatus}`, MessageStatus: MessageStatus!, ErrorCode: ErrorCode! });
-    expect(t.calls).toEqual(["status:SM-delivered:completed:", "status:SM-read:completed:", "status:SM-undelivered:failed:Not delivered: the tenant hasn't messaged in the last 24 hours"]);
+    expect(t.calls).toEqual(["status:SM-delivered:completed:", "status:SM-read:completed:", "status:SM-undelivered:failed:Not delivered: the phone is off or out of range"]);
   });
 });
 

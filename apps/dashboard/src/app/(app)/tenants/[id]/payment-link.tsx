@@ -9,7 +9,7 @@ import { sendPaymentLink } from "../actions";
 
 export type OpenLink = { short_url: string; amount_paise: number; amount_paid_paise: number; expires_at: string };
 
-/** This month's Razorpay link, and sending it on WhatsApp (specs/11-payments.md). */
+/** This month's Razorpay link, and sending it by SMS (specs/11-payments.md). */
 export function PaymentLink({ tenantId, link, blocked }: { tenantId: string; link: OpenLink | null; blocked: string | null }) {
   const [pending, startTransition] = useTransition();
 
@@ -25,7 +25,7 @@ export function PaymentLink({ tenantId, link, blocked }: { tenantId: string; lin
             <p className="text-xs text-muted-foreground">
               {link
                 ? `${formatINR(link.amount_paise)}${link.amount_paid_paise ? ` · ${formatINR(link.amount_paid_paise)} paid` : ""} · Open until ${formatDate(istToday(new Date(link.expires_at)))}`
-                : "Generate and send a direct UPI/card link via WhatsApp."}
+                : "Generate and send a direct UPI/card link by SMS."}
             </p>
           </div>
         </div>

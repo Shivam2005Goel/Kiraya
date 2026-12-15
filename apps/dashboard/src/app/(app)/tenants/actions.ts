@@ -9,7 +9,7 @@ import {
   linkCheckFor,
   linkMessage,
   payLine,
-  sendWhatsApp,
+  sendSms,
   type ManualPaymentErrors,
   type TenantFieldErrors,
 } from "@kiraya/shared";
@@ -225,11 +225,11 @@ export async function deleteTenant(id: string, confirmName: string): Promise<Act
   redirect("/?saved=deleted");
 }
 
-/** Sends a WhatsApp message and logs it on the tenant's conversation. */
+/** Sends an SMS and logs it on the tenant's messages (specs/16-sms.md). */
 async function sendAndLog(supabase: Awaited<ReturnType<typeof requireLandlord>>["supabase"], tenantId: string, to: string, body: string, language: "hi" | "en"): Promise<ActionResult> {
   const env = getEnv();
-  const sent = await sendWhatsApp(
-    { accountSid: env.TWILIO_ACCOUNT_SID, authToken: env.TWILIO_AUTH_TOKEN, from: env.TWILIO_WHATSAPP_FROM },
+  const sent = await sendSms(
+    { accountSid: env.TWILIO_ACCOUNT_SID, authToken: env.TWILIO_AUTH_TOKEN, from: env.TWILIO_PHONE_NUMBER },
     { to, body, statusCallback: new URL("/twilio/message-status", env.PUBLIC_VOICE_URL).toString() },
   );
   await supabase.from("interactions").insert({
@@ -247,7 +247,7 @@ async function sendAndLog(supabase: Awaited<ReturnType<typeof requireLandlord>>[
   return sent.ok ? { ok: true } : { ok: false, error: sent.reason };
 }
 
-/** Sends this month's WhatsApp reminder now (specs/10-whatsapp.md), with the payment link if payments are set up
+/** Sends this month's reminder by SMS now (specs/16-sms.md), with the payment link if payments are set up
  * (specs/11-payments.md). The text is rebuilt here, never taken from the browser. */
 export async function sendReminder(tenantId: string): Promise<ActionResult> {
   const { supabase } = await requireLandlord();
@@ -261,7 +261,7 @@ export async function sendReminder(tenantId: string): Promise<ActionResult> {
   return sendAndLog(supabase, tenantId, reminder.phone, body, reminder.language);
 }
 
-/** Sends just this month's payment link on WhatsApp (specs/11-payments.md). */
+/** Sends just this month's payment link by SMS (specs/11-payments.md). */
 export async function sendPaymentLink(tenantId: string): Promise<ActionResult> {
   const { supabase } = await requireLandlord();
   if (!uuid.safeParse(tenantId).success) return { ok: false, error: "Tenant not found" };
