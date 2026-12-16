@@ -471,6 +471,26 @@ describe("guardrails (specs/17-call-guardrails.md)", () => {
     expect(session.history.some((t) => "content" in t && t.content.includes("[Rule"))).toBe(false);
   });
 
+  it("stops asking for a date for the rest of the call after a refusal, but still takes a later promise or payment claim", async () => {
+    const seen: string[] = [];
+    const reply: ReplyFn = async (h, _s, _t, _p, tools) => {
+      seen.push((h.at(-1) as { content: string }).content);
+      if (seen.length === 4) await tools!.run("mark_payment_claimed", {});
+      return { outcome: "ok", text: "Ok." };
+    };
+    const { session, run } = guarded(reply);
+    await session.receive(setup());
+    for (const said of ["Yes speaking", "नहीं दूंगी", "बताओ", "कल दे दूंगी"]) {
+      await session.receive(prompt(said));
+      await session.idle();
+    }
+    expect(seen[0]).not.toContain("[Rule");
+    expect(seen[1]).toContain("talk to the landlord directly");
+    expect(seen[2]).toContain("Do not ask when they will pay");
+    expect(seen[3]).toContain("call record_promise");
+    expect(run).toHaveBeenCalledExactlyOnceWith("mark_payment_claimed", {});
+  });
+
   it("says the AI and recording notice again when the tenant talked over it, and stops once they've heard it", async () => {
     const seen: string[] = [];
     const reply: ReplyFn = async (h, _s, onToken) => {

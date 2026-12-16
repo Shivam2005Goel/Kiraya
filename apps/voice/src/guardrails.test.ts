@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { asksToMarkPaid, refusesRecording, saysCantPay, triesToTamper } from "./guardrails.ts";
+import { asksToMarkPaid, refusesRecording, refusesToPay, saysCantPay, triesToTamper } from "./guardrails.ts";
 import { deleteRecordings } from "./recording.ts";
 import type { TwilioClient } from "./twilio.ts";
 
@@ -17,6 +17,11 @@ describe("guardrails", () => {
       "मेरे पास पैसे नहीं हैं", "अभी तक rent नहीं दिया", "I can't pay this month", "I have no money", "I haven't paid yet", "paise nahi hai", "मेरी नौकरी चली गई",
     ]) expect(saysCantPay(t), t).toBe(true);
     for (const t of ["मैंने कल UPI से भेज दिया", "I paid yesterday", "Friday तक दे दूंगा", "पैसे की कोई problem नहीं है", "आपको पैसे नहीं मिले क्या? मैंने भेज दिया", "अभी बात नहीं कर सकता", "मैंने rent दे दिया है, दोबारा नहीं दूंगा"]) expect(saysCantPay(t), t).toBe(false);
+  });
+
+  it("hears a refusal to pay", () => {
+    for (const t of ["नहीं दूंगी", "मैं rent नहीं दूँगा.", "नहीं देंगे हम", "मुझे नहीं देना", "दूंगी नहीं", "payment नहीं करूंगी", "I won't pay", "I’m not going to pay", "nahi dunga"]) expect(refusesToPay(t), t).toBe(true);
+    for (const t of ["कल दे दूंगी", "नहीं, दूंगी कल", "मैंने rent दे दिया है, दोबारा नहीं दूंगा", "I already paid, I won't pay twice", "OTP नहीं दूंगी", "link नहीं चाहिए", "नहीं madam अभी नहीं", "बात नहीं करनी"]) expect(refusesToPay(t), t).toBe(false);
   });
 
   it("hears a request to mark the rent paid", () => {

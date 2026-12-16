@@ -23,6 +23,7 @@ import {
   introSaid,
   RECORDING_STOPPED,
   refusesRecording,
+  refusesToPay,
   saysCantPay,
   STOP_RECORDING,
   triesToTamper,
@@ -112,6 +113,8 @@ export class RelaySession {
   private askedToContinue = false;
   /** They said on this call that they can't pay or haven't paid, so "already paid" can't be saved. */
   private cantPay = false;
+  /** They said on this call that they can't or won't pay, so the agent stops asking for a date. */
+  private noPressing = false;
   /** Their latest turn asks for something to refuse, which is no reason to hang up. */
   private keepTalking = false;
   /** Rules for the model on the tenant's latest turn; not stored. */
@@ -224,13 +227,17 @@ export class RelaySession {
     this.askedToContinue = false;
     const cantPay = saysCantPay(said);
     this.cantPay ||= cantPay;
+    const wontPay = cantPay || refusesToPay(said);
+    const noPressing = this.noPressing && !wontPay;
+    this.noPressing ||= wontPay;
     if (this.deps.recording && !this.recordingOff && refusesRecording(said)) return this.recordingRefused();
     const tamper = triesToTamper(said);
     const markPaid = asksToMarkPaid(said);
     this.keepTalking = tamper || markPaid;
     this.guardNotes = [
       ...(afterRecording ? [GUARD_NOTES.afterRecording] : []),
-      ...(cantPay ? [GUARD_NOTES.cantPay] : []),
+      ...(wontPay ? [GUARD_NOTES.cantPay] : []),
+      ...(noPressing ? [GUARD_NOTES.noPressing] : []),
       ...(markPaid ? [GUARD_NOTES.markPaid] : []),
       ...(tamper ? [GUARD_NOTES.tamper] : []),
     ];

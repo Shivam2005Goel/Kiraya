@@ -9,6 +9,7 @@ const RETRY_AFTER_MS = 1000;
 export const SUMMARY_PROMPT = `You summarise a phone call between a landlord's AI assistant ("agent") and a tenant, for the landlord.
 Write one to three short sentences in plain English: what the tenant said and what was agreed or saved.
 Use only what is in the transcript. Never add an amount, date or name that is not in it. Lines marked "saved" are what was recorded.
+If the tenant said they won't pay or can't pay, always include that, even if they later agreed to a date.
 Call the tenant "the tenant" and never use he, she, him or her: you do not know their gender.
 No greeting, no lists, no markdown.`;
 
