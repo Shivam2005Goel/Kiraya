@@ -1,7 +1,7 @@
 import { PERSONA } from "./relay-config.ts";
 import { istToday, normalizePhone, type SendResult, smsErrorReason } from "@kiraya/shared";
 import type { History, ReplyFn, ToolKit } from "./agent.ts";
-import { buildWhatsAppPrompt, type CallContext, type TenantLanguage } from "./call-context.ts";
+import { buildWhatsAppPrompt, promisesUsedUp, type CallContext, type TenantLanguage } from "./call-context.ts";
 
 // Incoming WhatsApp messages: matched to the tenant, answered by the AI agent. specs/10-whatsapp.md
 
@@ -30,7 +30,7 @@ export interface WhatsAppDeps {
   store: WhatsAppStore;
   loadContext: (tenantId: string) => Promise<CallContext | null>;
   reply: ReplyFn;
-  tools: (scope: { tenantId: string; cycleId: string | null; interactionId: string }) => ToolKit;
+  tools: (scope: { tenantId: string; cycleId: string | null; interactionId: string; noMorePromises?: boolean }) => ToolKit;
   send: (to: string, body: string) => Promise<SendResult>;
   log: (msg: string) => void;
   now?: () => Date;
@@ -100,7 +100,7 @@ export function createWhatsAppHandler(deps: WhatsAppDeps) {
     if (history.at(-1)?.role !== "user") history.push({ role: "user", content: body || media || "" });
     else if (body && media) history[history.length - 1] = { role: "user", content: `${body}\n${media}` };
 
-    const result = await deps.reply(history, AbortSignal.timeout(30_000), () => {}, buildWhatsAppPrompt(ctx, lastCall), deps.tools({ tenantId: tenant.id, cycleId: ctx.current?.cycleId ?? null, interactionId }));
+    const result = await deps.reply(history, AbortSignal.timeout(30_000), () => {}, buildWhatsAppPrompt(ctx, lastCall), deps.tools({ tenantId: tenant.id, cycleId: ctx.current?.cycleId ?? null, interactionId, noMorePromises: promisesUsedUp(ctx) }));
     let text = (result.outcome === "ok" ? result.text : "").replace(/\s+\n/g, "\n").trim() || lines.fallback;
     // The first message of a conversation says it's the AI (reminders are already signed).
     if (!lastOut || now().getTime() - lastOut.getTime() > DAY_MS) text += `\n${SIGNATURE}`;

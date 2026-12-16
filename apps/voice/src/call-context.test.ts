@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildCalendar, buildCallContext, hindiName, languageOutcome, buildGreeting, buildSystemPrompt, cleanName, type ContextRows } from "./call-context.ts";
+import { buildCalendar, buildCallContext, buildWhatsAppPrompt, promisesUsedUp, toneLine, hindiName, languageOutcome, buildGreeting, buildSystemPrompt, cleanName, type ContextRows } from "./call-context.ts";
 
 const NOW = new Date("2026-12-08T06:00:00Z"); // 8 Dec 2026, 11:30 AM IST
 const cycle = (period: string, due: number, paid: number, status: ContextRows["cycles"][number]["status"]) => ({
@@ -47,6 +47,56 @@ describe("languageOutcome", () => {
     expect(languageOutcome("hi", n(4, 1))).toEqual({ call: "hi", tenant: null });
     expect(languageOutcome("hinglish", n(2, 2))).toEqual({ call: "hinglish", tenant: null });
     expect(languageOutcome("en", n(0, 0))).toEqual({ call: null, tenant: null });
+  });
+});
+
+describe("missed promises", () => {
+  const p = (promised_date: string, status: "open" | "kept" | "broken" | "cancelled", interaction_id: string | null = promised_date, rent_cycle_id = "c-2026-12-01") => ({ rent_cycle_id, interaction_id, promised_date, status });
+  const ctx = (...promises: ReturnType<typeof p>[]) => buildCallContext(rows({ promises }), NOW);
+
+  it("counts dates that passed unpaid this month, once each", () => {
+    expect(ctx(p("2026-12-03", "broken"), p("2026-12-06", "broken")).missedDates).toEqual(["3 December", "6 December"]);
+    // Moved on a later call, and an open one the nightly job hasn't closed yet.
+    expect(ctx(p("2026-12-03", "cancelled"), p("2026-12-07", "open")).missedDates).toEqual(["3 December", "7 December"]);
+    expect(ctx(p("2026-12-06", "cancelled", "a"), p("2026-12-06", "broken", "b")).missedDates).toEqual(["6 December"]);
+  });
+
+  it("ignores kept, future, today's and other months' promises, and dates corrected in the same call", () => {
+    expect(ctx(p("2026-12-03", "kept"), p("2026-12-08", "open"), p("2026-12-12", "cancelled"), p("2026-11-20", "broken", "x", "c-2026-11-01")).missedDates).toEqual([]);
+    expect(ctx(p("2026-12-04", "cancelled", "a"), p("2026-12-06", "broken", "a")).missedDates).toEqual(["6 December"]);
+  });
+
+  it("after two, the agent names the dates, takes no more and points to the landlord", () => {
+    const one = ctx(p("2026-12-03", "broken"));
+    expect(promisesUsedUp(one)).toBe(false);
+    expect(buildSystemPrompt(one)).toContain("then ask when they can pay");
+    const two = ctx(p("2026-12-03", "broken"), p("2026-12-06", "broken"));
+    expect(promisesUsedUp(two)).toBe(true);
+    const prompt = buildSystemPrompt(two);
+    expect(prompt).toContain("आपने पहले 3 December और 6 December तक rent देने को कहा था");
+    expect(prompt).toContain("Do not ask when they can pay");
+    expect(prompt).not.toContain("then ask when they can pay");
+    expect(buildWhatsAppPrompt(two, null)).toContain("you can't save another one");
+  });
+});
+
+describe("toneLine", () => {
+  const broken = (d: string) => ({ rent_cycle_id: "c-2026-12-01", interaction_id: d, promised_date: d, status: "broken" as const });
+  const tone = (paid: number, status: Parameters<typeof cycle>[3], over: Partial<ContextRows> = {}) => toneLine(buildCallContext(rows({ cycles: [cycle("2026-12-01", 1200000, paid, status)], ...over }), NOW));
+
+  it("follows the dues, payments and missed dates", () => {
+    expect(tone(1200000, "paid")).toContain("cheerful and thankful");
+    expect(tone(0, "pending")).toContain("warm, light and friendly");
+    expect(tone(500000, "partly_paid")).toContain("thank them for the ₹5,000");
+    expect(tone(0, "overdue")).toContain("businesslike");
+    expect(tone(0, "overdue", { promises: [broken("2026-12-03")] })).toMatch(/more serious.*3 December/);
+    expect(tone(0, "pending", { cycles: [cycle("2026-11-01", 1200000, 0, "overdue"), cycle("2026-12-01", 1200000, 0, "pending")] })).toContain("earlier months");
+    expect(tone(0, "overdue", { promises: [broken("2026-12-03"), broken("2026-12-06")] })).toContain("serious and firm");
+    expect(tone(0, "needs_check", { promises: [broken("2026-12-03"), broken("2026-12-06")] })).toContain("patient and neutral");
+  });
+
+  it("never allows threats, whatever the tone", () => {
+    expect(buildSystemPrompt(buildCallContext(rows({ promises: [broken("2026-12-03"), broken("2026-12-06")] }), NOW))).toContain("never threaten, pressure, blame or shame anyone");
   });
 });
 

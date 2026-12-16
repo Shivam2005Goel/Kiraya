@@ -11,6 +11,8 @@ export interface ToolScope {
   /** This month's rent cycle; null if there isn't one. */
   cycleId: string | null;
   interactionId: string;
+  /** They already missed the allowed number of promised dates (specs/17-call-guardrails.md). */
+  noMorePromises?: boolean;
 }
 
 export const PROMISE_MAX_DAYS = 30;
@@ -150,6 +152,7 @@ export function createToolKit(
 
   const tools: Record<string, (args: Record<string, unknown>) => Promise<ToolResult>> = {
     async record_promise(args) {
+      if (scope.noMorePromises) return notSaved("the dates they promised earlier passed without payment. Say you can't note another date and ask them to talk to the landlord directly.");
       if (!scope.cycleId) return notSaved("this month's rent isn't set up. Say the landlord will follow up.");
       const { data: cycle, error } = await db.from("rent_cycles").select("amount_due_paise, amount_paid_paise").eq("id", scope.cycleId).maybeSingle();
       if (error || !cycle) return failed;

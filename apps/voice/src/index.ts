@@ -1,6 +1,6 @@
 import { ensurePaymentLink, EnvError, istToday, parseEnv, sendSms, voiceEnvSchema } from "@kiraya/shared";
 import { createReplyFn, SECOND_MODEL } from "./agent.ts";
-import { loadCallContext, loadTenantContext } from "./call-context.ts";
+import { loadCallContext, loadTenantContext, promisesUsedUp } from "./call-context.ts";
 import { createCallStore } from "./call-store.ts";
 import { createUnsignedCallVerifier } from "./call-verify.ts";
 import { createServiceClient } from "./db.ts";
@@ -70,7 +70,7 @@ const app = await buildServer({
       if (summary) await store.saveSummary(interactionId, summary);
     },
     callTools: (interactionId, ctx) =>
-      createToolKit(db, { tenantId: ctx.tenantId, cycleId: ctx.current?.cycleId ?? null, interactionId }, undefined, "call", linkFor(ctx.tenantId), Boolean(env.LANDLORD_PHONE)),
+      createToolKit(db, { tenantId: ctx.tenantId, cycleId: ctx.current?.cycleId ?? null, interactionId, noMorePromises: promisesUsedUp(ctx) }, undefined, "call", linkFor(ctx.tenantId), Boolean(env.LANDLORD_PHONE)),
     verifyUnsignedCall: createUnsignedCallVerifier({ db, twilio: twilioClient, accountSid: env.TWILIO_ACCOUNT_SID }),
     // specs/14-call-handling.md
     handling: {

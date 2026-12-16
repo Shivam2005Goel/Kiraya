@@ -65,6 +65,13 @@ describe("tools", () => {
     ]);
   });
 
+  it("record_promise saves nothing once the promises are used up", async () => {
+    const { db, writes } = fakeDb();
+    const out = await createToolKit(db, { ...SCOPE, noMorePromises: true }, NOW).run("record_promise", { date: "2026-12-12" });
+    expect(out.response.error).toContain("talk to the landlord directly");
+    expect(writes).toEqual([]);
+  });
+
   it("record_promise refuses too much, a past date, too far ahead, nothing due, or no cycle", async () => {
     const refused = async (args: Record<string, unknown>, db = fakeDb(), scope: ToolScope = SCOPE) => {
       const out = await createToolKit(db.db, scope, NOW).run("record_promise", args);
