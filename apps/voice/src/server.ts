@@ -4,7 +4,7 @@ import Fastify, { type FastifyInstance, type FastifyServerOptions } from "fastif
 import formbody from "@fastify/formbody";
 import websocket from "@fastify/websocket";
 import type { ReplyFn, ToolKit } from "./agent.ts";
-import { buildGreeting, buildSystemPrompt, openingLang, type CallContext } from "./call-context.ts";
+import { buildGreeting, buildIntro, buildSystemPrompt, openingLang, type CallContext } from "./call-context.ts";
 import type { UnsignedCallVerifier } from "./call-verify.ts";
 import { runServiceChecks, type ServiceCheck } from "./health.ts";
 import { RelaySession, type CallStore, type RelaySessionDeps } from "./relay-session.ts";
@@ -52,6 +52,8 @@ export interface CallHandling {
   transferMissed(interactionId: string): Promise<void>;
   /** Runs when a call is connected (starts recording incoming calls). */
   onConnected?(interactionId: string, callSid: string): Promise<void>;
+  /** Stops a recording and deletes it after the call, when the tenant objects (specs/17-call-guardrails.md). */
+  recording?: RelaySessionDeps["recording"];
   /** Unsigned incoming-call webhooks (trial accounts) are accepted only if Twilio's API confirms the call. */
   verifyUnsignedInbound?(params: Record<string, string>): Promise<boolean>;
 }
@@ -332,12 +334,13 @@ function registerCallRoutes(app: FastifyInstance, opts: CallRoutesOptions) {
         callPrompt: async (id) => {
           const ctx = await opts.callContext?.(id);
           return ctx
-            ? { system: buildSystemPrompt(ctx), lang: openingLang(ctx), language: ctx.language, greeting: buildGreeting(ctx), tools: opts.callTools?.(id, ctx) }
+            ? { system: buildSystemPrompt(ctx), lang: openingLang(ctx), language: ctx.language, greeting: buildGreeting(ctx), intro: (lang: ReplyLang, recorded: boolean) => buildIntro(ctx, lang, recorded), tools: opts.callTools?.(id, ctx) }
             : null;
         },
         // Unsigned connection: setup must match a live call we placed (checked with Twilio's API).
         verifyUnsigned: typeof request.headers["x-twilio-signature"] === "string" ? undefined : opts.verifyUnsignedCall,
         onConnected: opts.handling?.onConnected,
+        recording: opts.handling?.recording,
       });
       socket.on("message", (data: Buffer) => void session.receive(data.toString()));
       socket.on("close", () => void session.closeSession());

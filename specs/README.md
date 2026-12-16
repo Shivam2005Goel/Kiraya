@@ -28,6 +28,7 @@ Status values: **Not written** · **Draft** (written, not yet agreed) · **Appro
 | 14 | Call handling | [14-call-handling.md](14-call-handling.md) | Built; real-phone test on hold (Conversation Relay not on trial) |
 | 15 | Hardening and deployment | [15-hardening-deployment.md](15-hardening-deployment.md) | Code done; deploy needs your accounts (checklist in spec) |
 | 16 | SMS instead of WhatsApp | [16-sms.md](16-sms.md) | Built |
+| 17 | Call guardrails | [17-call-guardrails.md](17-call-guardrails.md) | Built; real call pending |
 
 Phases 1–9 form the core product.
 

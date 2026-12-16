@@ -18,14 +18,14 @@ describe("reminderKind", () => {
 describe("buildReminder", () => {
   it("writes Roman Hinglish with exact amounts, the AI signature and whom to contact", () => {
     expect(buildReminder("overdue", facts, "hi")).toBe(
-      "Namaste Ravi ji, Flat 2B ka December ka rent Rs 7,000 abhi baaki hai (due 10 December).\n- Kiran, Sharma ji ki AI assistant. Yahan reply nahi pahunchta: time chahiye ya message band karne hon to Sharma ji ko batayein.",
+      "Namaste Ravi ji, Flat 2B ka December ka rent Rs 7,000 abhi baaki hai (due 10 December).\n- Shanaya, Sharma ji ki AI assistant. Yahan reply nahi pahunchta: time chahiye ya message band karne hon to Sharma ji ko batayein.",
     );
   });
 
   it("fits two SMS parts, with a payment link, in the plain alphabet", () => {
     for (const lang of ["hi", "en"] as const)
       for (const kind of REMINDER_KINDS) {
-        const text = `${buildReminder(kind, facts, lang)}\n\n${payLine("https://rzp.io/rzp/AbCdEfGh", lang)}`;
+        const text = `${buildReminder(kind, { ...facts, landlordName: "Shivam Goel" }, lang)}\n\n${payLine("https://rzp.io/rzp/AbCdEfGh", lang)}`;
         expect(text).toMatch(/^[\x20-\x7e\n]+$/);
         expect(text.length).toBeLessThanOrEqual(306);
       }

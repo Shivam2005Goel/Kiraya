@@ -18,7 +18,7 @@ Send reminders, payment links and receipts as normal SMS from `TWILIO_PHONE_NUMB
 | --- | --- |
 | **One-way.** Reminders say replies don't reach us and whom to contact to pay later or stop messages. | A tenant must not think that replying STOP worked. They can also ask to stop on a call, and the landlord can pause contact. |
 | **Roman Hinglish or English, "Rs" instead of the rupee sign, no long dashes** (`plainSms`) | Twilio charges per part (about $0.083 to India). Devanagari or the rupee sign cuts a part from 160 to 70 characters. Tests keep a reminder with its link within two parts. |
-| **The sender is a random Indian short code** | Operators replace foreign numbers, so every text names Kiran and the landlord. |
+| **The sender is a random Indian short code** | Operators replace foreign numbers, so every text names Shanaya and the landlord. |
 | **Saved with `channel = 'whatsapp'`** | Avoids a database change. The dashboard calls them Messages. |
 | **The WhatsApp reply agent stays in the code, unused** | Makes a return to WhatsApp easy. |
 

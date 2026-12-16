@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { createReplyFn, MAX_TOOL_ROUNDS, RETRY_AFTER_MS, toGeminiContents } from "./agent.ts";
+import { createReplyFn, MAX_TOOL_ROUNDS, RETRY_AFTER_MS, SECOND_MODEL, toGeminiContents } from "./agent.ts";
 
 /** A fake fetch that streams the given SSE chunks (split oddly, to test buffering). */
 function sseFetch(chunks: object[], status = 200, seen?: { url?: string; body?: unknown }): typeof fetch {
@@ -77,6 +77,26 @@ describe("createReplyFn (Gemini)", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it("asks two models at once, uses the one that answers and cancels the other", async () => {
+    const asked: { url: string; signal: AbortSignal }[] = [];
+    const mainStalls = ((url: string, init: RequestInit) => {
+      asked.push({ url, signal: init.signal! });
+      if (url.includes(SECOND_MODEL)) return sseFetch([part("Ji.")])(url, init);
+      return new Promise((_, reject) => init.signal!.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError"))));
+    }) as typeof fetch;
+    expect(await createReplyFn({ apiKey: "k", model: "m", secondModel: SECOND_MODEL, fetchFn: mainStalls })(history, new AbortController().signal, () => {})).toEqual({ outcome: "ok", text: "Ji." });
+    expect(asked.map((a) => a.signal.aborted)).toEqual([true, false]);
+  });
+
+  it("waits for the slower model when the faster one returns an error", async () => {
+    const secondRefused = (async (url: string, init: RequestInit) => {
+      if (url.includes(SECOND_MODEL)) return sseFetch([], 503)(url, init);
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      return sseFetch([part("Ji.")])(url, init);
+    }) as typeof fetch;
+    expect(await createReplyFn({ apiKey: "k", model: "m", secondModel: SECOND_MODEL, fetchFn: secondRefused })(history, new AbortController().signal, () => {})).toEqual({ outcome: "ok", text: "Ji." });
   });
 
   it("reports aborted when cancelled", async () => {

@@ -375,7 +375,7 @@ function CallCard() {
         ))}
       </div>
       <div className="mt-6 space-y-3 text-[0.9375rem] leading-relaxed">
-        <Line who="AI">नमस्ते रवि जी, मैं किरण, शर्मा जी की AI assistant। दिसंबर के ₹24,000 के बारे में call किया था।</Line>
+        <Line who="AI">नमस्ते रवि जी, मैं शनाया, शर्मा जी की AI assistant। दिसंबर के ₹24,000 के बारे में call किया था।</Line>
         <Line who="Ravi">पंद्रह तारीख तक दे दूँगा, थोड़ा late है salary।</Line>
         <Line who="AI">कोई बात नहीं। 15 दिसंबर तक ₹24,000, मैंने note कर लिया है।</Line>
       </div>

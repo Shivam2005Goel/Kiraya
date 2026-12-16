@@ -64,6 +64,29 @@ export const MAX_TOOL_ROUNDS = 3;
 /** Wait before retrying a rate-limited request. */
 export const RETRY_AFTER_MS = 1000;
 
+/** Asked at the same time as the main model. Must be a Gemini 3 model too, so thought signatures on tool calls stay valid. */
+export const SECOND_MODEL = "gemini-3.1-flash-lite";
+
+/** Sends the request to both models; the first to start answering wins and the other is cancelled. On the free tier each one
+ * stalls for 4-15 s at random times (measured 2026-12-16). shortcut: doubles requests, drop it if a paid tier is fast alone. */
+async function fastest(send: (model: string, signal: AbortSignal) => Promise<Response>, models: string[], signal: AbortSignal): Promise<Response> {
+  const tries = models.map((model) => {
+    const controller = new AbortController();
+    return { controller, res: send(model, AbortSignal.any([signal, controller.signal])) };
+  });
+  try {
+    const winner = await Promise.any(tries.map(async (t) => {
+      const res = await t.res;
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      return { t, res };
+    }));
+    for (const t of tries) if (t !== winner.t) t.controller.abort();
+    return winner.res;
+  } catch {
+    return tries[0]!.res; // both failed: report the main model's error as usual
+  }
+}
+
 const GEMINI_BASE = "https://generativelanguage.googleapis.com/v1beta";
 
 /** Finish reasons that mean the model declined or was blocked. */
@@ -103,11 +126,13 @@ interface GeminiChunk {
 export interface GeminiOptions {
   apiKey: string;
   model: string;
+  /** Asked at the same time; whichever starts answering first is used. */
+  secondModel?: string;
   log?: (msg: string) => void;
   fetchFn?: typeof fetch;
 }
 
-export function createReplyFn({ apiKey, model, log, fetchFn = fetch }: GeminiOptions): ReplyFn {
+export function createReplyFn({ apiKey, model, secondModel, log, fetchFn = fetch }: GeminiOptions): ReplyFn {
   return async (history, signal, onToken, systemPrompt = SYSTEM_PROMPT_EN, tools) => {
     let text = "";
     let roundText = "";
@@ -119,7 +144,8 @@ export function createReplyFn({ apiKey, model, log, fetchFn = fetch }: GeminiOpt
     try {
       for (let round = 1; ; round++) {
         const canCall = !!tools && round < MAX_TOOL_ROUNDS && !end;
-        const request = () =>
+        const askedAt = performance.now();
+        const send = (model: string, signal: AbortSignal) =>
           fetchFn(`${GEMINI_BASE}/models/${encodeURIComponent(model)}:streamGenerateContent?alt=sse`, {
             method: "POST",
             headers: { "x-goog-api-key": apiKey, "content-type": "application/json" },
@@ -131,6 +157,7 @@ export function createReplyFn({ apiKey, model, log, fetchFn = fetch }: GeminiOpt
             }),
             signal,
           });
+        const request = () => fastest(send, secondModel && secondModel !== model ? [model, secondModel] : [model], signal);
         let res = await request();
         // Free-tier rate limit (429) or overloaded (503): one quick retry; the session's filler covers the wait.
         if ((res.status === 429 || res.status === 503) && !signal.aborted) {
@@ -142,6 +169,8 @@ export function createReplyFn({ apiKey, model, log, fetchFn = fetch }: GeminiOpt
           log?.(`reply failed: HTTP ${res.status}`);
           return result("failed");
         }
+
+        log?.(`reply started after ${Math.round(performance.now() - askedAt)} ms (round ${round})`);
 
         let blocked: string | undefined;
         const parts: GeminiPart[] = [];

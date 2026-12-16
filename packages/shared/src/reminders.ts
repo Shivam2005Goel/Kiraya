@@ -1,6 +1,6 @@
 import { istMinutes, istToday, formatMonth } from "./dates.ts";
 import { formatINR } from "./money.ts";
-import { cleanName } from "./names.ts";
+import { ASSISTANT_NAME, cleanName } from "./names.ts";
 import { plainSms } from "./sms.ts";
 
 // SMS rent reminders. The text is fixed in code (never written by the AI). Indian tenants can't reply to our number,
@@ -26,7 +26,7 @@ export function reminderKind(cycle: ReminderCycle, latestPromise: { status: stri
 
 export interface ReminderFacts {
   tenantName: string | null; // cleaned first name
-  landlordName: string | null; // cleaned surname
+  landlordName: string | null; // cleaned full name
   unit: string;
   month: string; // "December"
   balance: string; // "₹7,000"
@@ -46,7 +46,7 @@ export function buildReminder(kind: ReminderKind, f: ReminderFacts, language: "h
       overdue: `${hello} the ${f.month} rent of ${f.balance} for ${f.unit} is still pending (due ${f.dueDate}).`,
       promise_followup: `${hello} you had said you would pay ${promised.amount} by ${promised.date}, but ${f.balance} is still pending for ${f.unit}.`,
     }[kind];
-    return plainSms(`${body}\n- Kiran, AI assistant of ${landlord}. Replies don't reach us: to pay later or stop messages, contact ${landlord}.`);
+    return plainSms(`${body}\n- ${ASSISTANT_NAME}, AI assistant of ${landlord}. Replies don't reach us: to pay later or stop messages, contact ${landlord}.`);
   }
   const hello = `Namaste${f.tenantName ? ` ${f.tenantName}` : ""} ji,`;
   const landlord = f.landlordName ? `${f.landlordName} ji` : "makan malik";
@@ -56,7 +56,7 @@ export function buildReminder(kind: ReminderKind, f: ReminderFacts, language: "h
     overdue: `${hello} ${f.unit} ka ${f.month} ka rent ${f.balance} abhi baaki hai (due ${f.dueDate}).`,
     promise_followup: `${hello} aapne ${promised.date} tak ${promised.amount} dene ki baat kahi thi, par ${f.unit} ka ${f.balance} abhi baaki hai.`,
   }[kind];
-  return plainSms(`${body}\n- Kiran, ${landlord} ki AI assistant. Yahan reply nahi pahunchta: time chahiye ya message band karne hon to ${landlord} ko batayein.`);
+  return plainSms(`${body}\n- ${ASSISTANT_NAME}, ${landlord} ki AI assistant. Yahan reply nahi pahunchta: time chahiye ya message band karne hon to ${landlord} ko batayein.`);
 }
 
 // What the landlord's buttons and the scheduler would send, or why they can't. specs/10-whatsapp.md, specs/12-scheduler.md
@@ -112,7 +112,7 @@ export function reminderFor(rows: ReminderRows, now: Date): Reminder {
     kind,
     {
       tenantName: cleanName(t.name, "first"),
-      landlordName: cleanName(rows.landlordName, "last"),
+      landlordName: cleanName(rows.landlordName, "full"),
       unit: t.unit,
       month: month.format(utc(cycle.period)),
       balance: formatINR(balancePaise),

@@ -80,7 +80,7 @@ describe("WhatsApp handler", () => {
   it("answers with the AI, signs the first reply, and saves both messages", async () => {
     const t = setup();
     await t.handler.handle(t.msg("15 tak de dunga"));
-    expect(t.sent).toEqual([{ to: "+919812345678", body: "ठीक है, 15 December note कर लिया।\n— Kiran (AI assistant)" }]);
+    expect(t.sent).toEqual([{ to: "+919812345678", body: "ठीक है, 15 December note कर लिया।\n— Shanaya (AI assistant)" }]);
     expect(t.saved.map((s) => s.dir)).toEqual(["in", "out"]);
     expect(t.prompts[0]!.system).toContain("WhatsApp");
     expect(t.prompts[0]!.history).toEqual([{ role: "user", content: "15 tak de dunga" }]);
@@ -89,7 +89,7 @@ describe("WhatsApp handler", () => {
   it("doesn't repeat the signature inside a 24-hour conversation", async () => {
     const t = setup({ lastOut: new Date(NOW.getTime() - 3_600_000) });
     await t.handler.handle(t.msg("ok"));
-    expect(t.sent[0]!.body).not.toContain("— Kiran");
+    expect(t.sent[0]!.body).not.toContain("— Shanaya");
   });
 
   it("ignores unknown numbers, Sandbox joins and Twilio retries", async () => {
@@ -134,7 +134,7 @@ describe("WhatsApp handler", () => {
   it("saves the plain reason when a reply can't be sent, and uses a fixed line if the AI fails", async () => {
     const t = setup({ sendOk: false, replyText: "" });
     await t.handler.handle(t.msg("hello"));
-    expect(t.saved[1]).toEqual({ dir: "out", body: "Sorry, I can't reply right now. Your landlord will get back to you.\n— Kiran (AI assistant)", reason: "Not delivered: the tenant hasn't messaged in the last 24 hours" });
+    expect(t.saved[1]).toEqual({ dir: "out", body: "Sorry, I can't reply right now. Your landlord will get back to you.\n— Shanaya (AI assistant)", reason: "Not delivered: the tenant hasn't messaged in the last 24 hours" });
   });
 
   it("maps delivery statuses", async () => {
@@ -148,7 +148,7 @@ describe("WhatsApp handler", () => {
 describe("buildWhatsAppPrompt", () => {
   it("gives the facts, the disclosure and the writing rules, without an identity check", () => {
     const p = buildWhatsAppPrompt(ctx, "The tenant promised to pay by 15 December.");
-    expect(p).toContain("AI assistant of Sharma ji");
+    expect(p).toContain("AI assistant of Rajesh Sharma ji");
     expect(p).toContain("₹7,000");
     expect(p).toContain("Hinglish in Roman letters");
     expect(p).toContain("stop_contact");

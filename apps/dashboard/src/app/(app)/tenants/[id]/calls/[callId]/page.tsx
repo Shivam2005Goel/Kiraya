@@ -29,6 +29,8 @@ export default async function CallPage({ params }: { params: Promise<{ id: strin
   if (!call) notFound();
 
   const transcript = (Array.isArray(call.transcript) ? call.transcript : []) as Entry[];
+  // Written by the voice server when the tenant objects (specs/17-call-guardrails.md).
+  const notRecorded = transcript.some((t) => t.role === "tool" && t.text.startsWith("Asked not to be recorded"));
   const outcomes = callOutcomes(call);
   const duration = callDuration(call);
   const lang = callLanguage(call.language);
@@ -91,9 +93,13 @@ export default async function CallPage({ params }: { params: Promise<{ id: strin
             Call recording
           </h2>
           {/* Streamed through /api/recordings, never a Twilio URL. */}
-          <audio controls preload="none" src={`/api/recordings/${call.id}`} className="w-full">
-            Your browser can&apos;t play this recording.
-          </audio>
+          {notRecorded ? (
+            <p className="text-sm text-muted-foreground">The tenant asked not to be recorded, so there is no recording of this call.</p>
+          ) : (
+            <audio controls preload="none" src={`/api/recordings/${call.id}`} className="w-full">
+              Your browser can&apos;t play this recording.
+            </audio>
+          )}
         </section>
       ) : null}
 

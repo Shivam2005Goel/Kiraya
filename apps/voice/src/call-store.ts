@@ -13,6 +13,7 @@ export function createCallStore(db: Db): CallStore & {
   createInbound(tenantId: string, callSid: string): Promise<string | null>;
   interactionLanguage(interactionId: string): Promise<string | null>;
   transferMissed(interactionId: string): Promise<void>;
+  recordingNotDeleted(interactionId: string): Promise<void>;
 } {
   return {
     // specs/14-call-handling.md
@@ -49,6 +50,10 @@ export function createCallStore(db: Db): CallStore & {
     async transferMissed(interactionId) {
       const { data } = await db.from("interactions").select("tenant_id").eq("id", interactionId).maybeSingle();
       if (data) await db.from("issues").insert({ tenant_id: data.tenant_id, interaction_id: interactionId, kind: "other", description: "Asked to talk to you on a call, but couldn't be put through. Please call back." });
+    },
+    async recordingNotDeleted(interactionId) {
+      const { data } = await db.from("interactions").select("tenant_id").eq("id", interactionId).maybeSingle();
+      if (data) await db.from("issues").insert({ tenant_id: data.tenant_id, interaction_id: interactionId, kind: "other", description: "Asked not to be recorded, but the call recording couldn't be deleted. Please delete it in Twilio." });
     },
 
     async claim(interactionId, callSid) {

@@ -1,5 +1,5 @@
 import { ensurePaymentLink, EnvError, istToday, parseEnv, sendSms, voiceEnvSchema } from "@kiraya/shared";
-import { createReplyFn } from "./agent.ts";
+import { createReplyFn, SECOND_MODEL } from "./agent.ts";
 import { loadCallContext, loadTenantContext } from "./call-context.ts";
 import { createCallStore } from "./call-store.ts";
 import { createUnsignedCallVerifier } from "./call-verify.ts";
@@ -7,6 +7,7 @@ import { createServiceClient } from "./db.ts";
 import { buildServiceChecks } from "./health.ts";
 import { buildServer } from "./server.ts";
 import { summarizeCall } from "./summary.ts";
+import { deleteRecordings, stopRecording } from "./recording.ts";
 import { createToolKit } from "./tools.ts";
 import { createTwilioClient, publicUrl } from "./twilio.ts";
 import { createWhatsAppHandler } from "./whatsapp.ts";
@@ -32,7 +33,7 @@ process.on("unhandledRejection", (reason) => console.error(`[voice] unhandled re
 const db = createServiceClient(env);
 const twilioClient = createTwilioClient(env);
 const store = createCallStore(db);
-const reply = createReplyFn({ apiKey: env.GEMINI_API_KEY, model: env.GEMINI_MODEL, log: (msg) => console.warn(`[voice] ${msg}`) });
+const reply = createReplyFn({ apiKey: env.GEMINI_API_KEY, model: env.GEMINI_MODEL, secondModel: SECOND_MODEL, log: (msg) => console.warn(`[voice] ${msg}`) });
 const whatsappStore = createWhatsAppStore(db);
 const sendText = (to: string, body: string) =>
   sendSms(
@@ -85,6 +86,14 @@ const app = await buildServer({
         // Outbound calls record from the start (record: true); incoming ones start recording here.
         const { data } = await db.from("interactions").select("direction").eq("id", interactionId).maybeSingle();
         if (data?.direction === "inbound") await twilioClient.calls(callSid).recordings.create();
+      },
+      recording: {
+        stop: (callSid) => stopRecording(twilioClient, callSid),
+        remove: async (interactionId, callSid) => {
+          if (await deleteRecordings(twilioClient, callSid)) return console.info(`[voice] recording deleted for interaction ${interactionId} (tenant objected)`);
+          console.error(`[voice] recording NOT deleted for interaction ${interactionId}`);
+          await store.recordingNotDeleted(interactionId);
+        },
       },
       verifyUnsignedInbound: async (params) => {
         if (params.AccountSid !== env.TWILIO_ACCOUNT_SID || !/^CA[0-9a-f]{32}$/i.test(params.CallSid ?? "")) return false;

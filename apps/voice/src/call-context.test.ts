@@ -62,7 +62,7 @@ describe("buildCalendar", () => {
 describe("buildCallContext", () => {
   it("works out this month's balance, due date and status", () => {
     const ctx = buildCallContext(rows(), NOW);
-    expect(ctx).toMatchObject({ tenantName: "Ravi", landlordName: "Sharma", unit: "Flat 2B", today: "Tuesday 8 December 2026", todayIso: "2026-12-08", tenantId: "t1", earlierUnpaid: null });
+    expect(ctx).toMatchObject({ tenantName: "Ravi", landlordName: "Rajesh Sharma", unit: "Flat 2B", today: "Tuesday 8 December 2026", todayIso: "2026-12-08", tenantId: "t1", earlierUnpaid: null });
     expect(ctx.current).toEqual({
       cycleId: "c-2026-12-01",
       month: "December 2026",
@@ -101,8 +101,8 @@ describe("buildCallContext", () => {
 describe("greeting and prompt", () => {
   it("greets an incoming caller with the disclosure and skips the identity check", () => {
     const ctx = { ...buildCallContext(rows(), NOW), inbound: true };
-    expect(buildGreeting(ctx)).toBe("नमस्ते रवि जी, मैं किरण, शर्मा जी की AI assistant। यह call record हो रही है। बताइए, मैं क्या मदद करूँ?");
-    expect(buildGreeting({ ...ctx, language: "en" })).toBe("Hello Ravi ji, this is Kiran, Sharma ji's AI assistant. This call is recorded. How can I help?");
+    expect(buildGreeting(ctx)).toBe("नमस्ते रवि जी, मैं शनाया, राजेश शर्मा जी की AI assistant। यह call record हो रही है। बताइए, मैं क्या मदद करूँ?");
+    expect(buildGreeting({ ...ctx, language: "en" })).toBe("Hello Ravi ji, this is Shanaya, Rajesh Sharma ji's AI assistant. This call is recorded. How can I help?");
     const p = buildSystemPrompt(ctx);
     expect(p).toContain("Ravi called you; their number matches");
     expect(p).not.toContain("Only a clear yes means");
@@ -121,7 +121,7 @@ describe("greeting and prompt", () => {
     expect(p).toContain("Unpaid from earlier months: none.");
     expect(p).toContain("If it is someone else, or you are not sure, never mention any amount");
     expect(p).toContain("never feminine forms");
-    expect(p).toContain("शर्मा जी की AI assistant");
+    expect(p).toContain("राजेश शर्मा जी की AI assistant");
     expect(p).toContain('You already said: "हेलो, क्या मेरी बात रवि जी से हो रही है?"');
     expect(p).toContain("Tenant: Ravi (in Hindi write रवि)");
     expect(p).toContain("never feminine forms (\"पाएंगी\"");

@@ -1,5 +1,6 @@
 import { formatINR } from "./money.ts";
 import { createPaymentLink, cancelPaymentLink, type RazorpayCreds } from "./razorpay.ts";
+import { ASSISTANT_NAME } from "./names.ts";
 import { plainSms } from "./sms.ts";
 
 // One open payment link per rent month, reused while it still matches the balance. specs/11-payments.md
@@ -72,7 +73,7 @@ export function payLine(url: string, language: "hi" | "en"): string {
   return language === "en" ? `Pay: ${url}` : `Pay karein: ${url}`;
 }
 
-const SIGN = "- Kiran (AI assistant, Kiraya)";
+const SIGN = `- ${ASSISTANT_NAME} (AI assistant, Kiraya)`;
 
 export function linkMessage(f: { tenantName: string | null; month: string; balance: string; url: string }, language: "hi" | "en"): string {
   return plainSms(

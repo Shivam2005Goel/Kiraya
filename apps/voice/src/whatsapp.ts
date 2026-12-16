@@ -1,3 +1,4 @@
+import { PERSONA } from "./relay-config.ts";
 import { istToday, normalizePhone, type SendResult, smsErrorReason } from "@kiraya/shared";
 import type { History, ReplyFn, ToolKit } from "./agent.ts";
 import { buildWhatsAppPrompt, type CallContext, type TenantLanguage } from "./call-context.ts";
@@ -42,7 +43,7 @@ const LINES = {
   hi: { stopped: "ठीक है, अब आपको Kiraya से कोई reminder नहीं आएगा।", fallback: "माफ़ कीजिए, अभी जवाब नहीं दे पा रही। मकान मालिक आपसे बात कर लेंगे।" },
   en: { stopped: "Okay, you won't get any more reminders from Kiraya.", fallback: "Sorry, I can't reply right now. Your landlord will get back to you." },
 };
-const SIGNATURE = "— Kiran (AI assistant)";
+const SIGNATURE = `— ${PERSONA.name} (AI assistant)`;
 
 /** What the AI is told about attachments; the files themselves aren't saved yet. */
 export function mediaNote(params: Record<string, string>): string | null {

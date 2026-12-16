@@ -34,7 +34,7 @@ export const TOOL_DECLARATIONS = [
   },
   {
     name: "mark_payment_claimed",
-    description: "The tenant says they already paid this month's rent. Saves it for the landlord to check. It does not mark the rent paid.",
+    description: "The tenant says the payment has already been made. Never when they say they can't pay or haven't paid, or only want it marked paid. Saves it for the landlord to check. It does not mark the rent paid.",
     parameters: {
       type: "OBJECT",
       properties: {

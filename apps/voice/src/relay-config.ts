@@ -1,3 +1,5 @@
+import { ASSISTANT_NAME } from "@kiraya/shared";
+
 // Conversation Relay settings. specs/05-voice-call.md, specs/08-multilingual.md
 
 /** Listening: Deepgram classifies each utterance as Hindi or English (`multi`); `prompt.lang` says which. */
@@ -19,8 +21,8 @@ export const RELAY_CONFIG = {
 
 /** Speaking: "Monika Sogam - Natural Conversations", a female Indian ElevenLabs voice (through Twilio) that speaks both
  * languages. Twilio requires ElevenLabs with `multi`. */
-const KIRAN = { ttsProvider: "ElevenLabs", voice: "EaBs7G1VibMrNAuz2Na7-v4_turbo" } as const;
-export const VOICES = { "hi-IN": KIRAN, "en-IN": KIRAN } as const;
+const VOICE = { ttsProvider: "ElevenLabs", voice: "EaBs7G1VibMrNAuz2Na7-v4_turbo" } as const;
+export const VOICES = { "hi-IN": VOICE, "en-IN": VOICE } as const;
 /** `<Say>` lines outside the conversation (voicemail, transfer). */
 export const SAY_VOICES = { "hi-IN": "Google.hi-IN-Chirp3-HD-Aoede", "en-IN": "Google.en-IN-Chirp3-HD-Aoede" } as const;
 export type ReplyLang = keyof typeof VOICES;
@@ -44,7 +46,7 @@ export const MAX_CALL_MS = 5 * 60 * 1000;
 export const CALL_WINDOW_IST = { startMinutes: 9 * 60, endMinutes: 20 * 60 } as const;
 
 /** Who the agent says it is (specs/06-tenant-context.md). Hindi verb forms follow `gender`, which matches the voice. */
-export const PERSONA = { name: "Kiran", gender: "female" } as const;
+export const PERSONA = { name: ASSISTANT_NAME, gender: "female" } as const;
 
 /** If no word has arrived after this long, a short filler is spoken so the line isn't silent. */
 export const FILLER_AFTER_MS = 600;
@@ -54,20 +56,25 @@ export const REPLY_TIMEOUT_MS = 10_000;
 /** Lines spoken by code, not the model, in the reply language. */
 export const SPOKEN_LINES = {
   "en-IN": {
+    // The last one must stay neutral: it comes before refusals.
     fillers: ["Hmm, okay.", "Right.", "Hmm."],
     slow: "Sorry, the line is a bit slow. Could you say that again?",
     fallback: FALLBACK_LINE_EN,
     goodbye: "Thank you, have a good day.",
+    recordingOff: "Of course. The audio recording of this call will be deleted, and only written notes kept. Is it okay to continue?",
   },
   "hi-IN": {
     fillers: ["हम्म, अच्छा।", "अच्छा।", "हम्म।"],
     slow: "माफ़ कीजिए, लाइन थोड़ी slow है। क्या आप दोबारा बोलेंगे?",
     fallback: "माफ़ कीजिए, मैं समझ नहीं पाई। मकान मालिक आपसे बात कर लेंगे।",
     goodbye: "धन्यवाद, आपका दिन शुभ हो।",
+    recordingOff: "जी, ठीक है। इस call की audio recording delete कर दी जाएगी, सिर्फ़ लिखे हुए notes रहेंगे। क्या हम बात जारी रखें?",
   },
 } as const satisfies Record<ReplyLang, unknown>;
 /** After end_call, Twilio's `end` waits for the goodbye to be spoken: a rough speaking time, capped. */
 export const END_DELAY_MS = { base: 1000, perChar: 70, max: 6000 };
+/** How often code repeats an introduction the tenant keeps talking over. */
+export const MAX_INTRO_REPEATS = 3;
 /** Tool calls allowed in one call. */
 export const MAX_TOOL_CALLS = 8;
 
