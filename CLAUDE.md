@@ -43,7 +43,7 @@ We are on free or low-cost plans. Do not add paid or new external services witho
 ## Commands
 
 ```bash
-npm run dev         # Dashboard (localhost:3000) + voice server (localhost:8080)
+npm run dev         # Dashboard (localhost:3001) + voice server (localhost:8080)
 npm run tunnel      # ngrok URL for Twilio during development
 npm run db:migrate  # Apply Supabase migrations
 npm run db:seed     # Load demo tenants

@@ -50,7 +50,7 @@ Create the two apps (landlord dashboard and voice server) in one repo, with env 
 ```
 kiraya/
 ├─ apps/
-│  ├─ dashboard/        Next.js (App Router) + TS + Tailwind + shadcn/ui   → localhost:3000
+│  ├─ dashboard/        Next.js (App Router) + TS + Tailwind + shadcn/ui   → localhost:3001
 │  └─ voice/            Fastify + TS: TwiML, Conversation Relay WS,
 │                       webhooks, scheduler                                → localhost:8080
 ├─ packages/
@@ -68,7 +68,7 @@ kiraya/
 
 | Script | Does |
 | --- | --- |
-| `npm run dev` | Starts dashboard (:3000) and voice server (:8080) together, with labelled output. |
+| `npm run dev` | Starts dashboard (:3001) and voice server (:8080) together, with labelled output. |
 | `npm run tunnel` | Opens the ngrok static domain to localhost:8080. |
 | `npm run db:migrate` | Stub in phase 1 (prints "no migrations yet"). Runs `npx supabase db push` from phase 2. |
 | `npm run db:seed` | Stub in phase 1. Loads demo tenants from phase 2. |
@@ -174,7 +174,7 @@ Also added during setup:
 ## Acceptance criteria
 
 - [ ] `npm install` at the root completes with no errors.
-- [ ] `npm run dev` starts the dashboard on http://localhost:3000 and the voice server on http://localhost:8080.
+- [ ] `npm run dev` starts the dashboard on http://localhost:3001 and the voice server on http://localhost:8080.
 - [ ] Starting with a required env var missing fails with a message naming that var, and no secret values are printed.
 - [ ] `npm run tunnel` exposes the voice server; `https://<ngrok domain>/health` returns `{ "ok": true }`.
 - [ ] `GET /health/services` reports `ok` for Supabase, Twilio, Gemini, Razorpay and the tunnel.
@@ -187,7 +187,7 @@ Also added during setup:
 
 1. Fresh clone, then `npm install`.
 2. Copy `.env.example` to `.env.local` and fill it in.
-3. `npm run dev`, then open http://localhost:3000 and http://localhost:3000/api/health.
+3. `npm run dev`, then open http://localhost:3001 and http://localhost:3001/api/health.
 4. In a second terminal, `npm run tunnel`, then open `https://<ngrok domain>/health` from a phone on mobile data.
 5. `curl http://localhost:8080/health/services` and confirm all five are `ok`.
 6. Blank out `GEMINI_API_KEY` and restart; confirm the error names the var.
